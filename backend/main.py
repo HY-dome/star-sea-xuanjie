@@ -7,10 +7,11 @@ from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from account_auth import AccountAuthStore
 
 from content_ingest import ContentStore, inspect_content, load_manifest, validate_manifest
 
-app = FastAPI(title="星海玄界服务接口", description="星海玄界数字宇宙应用后端服务", version="0.2.21")
+app = FastAPI(title="星海玄界服务接口", description="星海玄界数字宇宙应用后端服务", version="0.2.22")
 cors_origins = [origin.strip() for origin in os.getenv(
     "XUANJIE_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
 ).split(",") if origin.strip()]
@@ -97,6 +98,7 @@ def resolve_base_dir(backend_dir: Path) -> Path:
 BASE_DIR = resolve_base_dir(Path(__file__).resolve().parent)
 DB_PATH = Path(os.getenv("XUANJIE_CONTENT_DB", str(BASE_DIR / "data" / "content_archive.sqlite3")))
 content_store = ContentStore(DB_PATH)
+auth_store = AccountAuthStore(DB_PATH.parent / "auth_accounts.sqlite3")
 
 
 def _record_system_audit(actor: str, action: str, resource: str, status_code: int, request_id: str) -> None:
