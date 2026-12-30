@@ -52,6 +52,11 @@ class SimulationConfig(BaseModel):
     time_scale: float = Field(default=1.0, gt=0, le=100000)
     paused: bool = False
 
+@app.post("/api/auth/verify")
+def verify_admin_authentication():
+    """验证当前请求已通过管理员 Bearer Token 中间件。"""
+    return {"authenticated": True, "role": "ADMIN"}
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "star-sea-xuanjie-api", "utc": datetime.now(timezone.utc).isoformat()}
