@@ -3,7 +3,7 @@ import hmac
 import os
 import uuid
 from pathlib import Path
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -100,7 +100,7 @@ def _require_admin_token(authorization: str) -> None:
 
 @app.get("/api/admin/audit")
 def list_admin_audit(limit: int = Query(default=100, ge=1, le=500),
-                     authorization: str = ""):
+                     authorization: str = Header(default="", alias="Authorization")):
     """仅管理员可查询系统写入操作审计记录。"""
     _require_admin_token(authorization)
     with content_store._connect() as conn:
