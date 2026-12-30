@@ -54,6 +54,10 @@ docker compose up --build
 
 数据库默认保存在 `data/content_archive.sqlite3`；Docker Compose 将 `data/` 挂载为持久化目录。审核接口没有写入 `CANON` 的操作，结构化状态也不等于正式设定生效。
 
+## 部署安全与依赖审计
+
+当前部署边界、认证风险、依赖锁定缺口与 Docker 验收要求见 [部署安全与依赖可复现性审计](docs/部署安全与依赖可复现性审计.md)。在管理接口完成后端认证和权限校验前，不得将管理 API 暴露到公网。
+
 ## 项目目录
 
 - `frontend/`：React、TypeScript 与 Three.js 浏览器交互原型。
