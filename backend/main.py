@@ -1,7 +1,9 @@
 from datetime import datetime, timezone
+import hmac
 import os
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -14,6 +16,24 @@ cors_origins = [origin.strip() for origin in os.getenv(
 app.add_middleware(CORSMiddleware, allow_origins=cors_origins,
                    allow_methods=["GET", "POST", "PUT", "OPTIONS"],
                    allow_headers=["Content-Type", "Authorization"])
+
+@app.middleware("http")
+async def protect_api_writes(request, call_next):
+    """所有 API 写请求必须携带服务端配置的管理员 Bearer Token。"""
+    if request.url.path.startswith("/api/") and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        expected = os.getenv("XUANJIE_ADMIN_TOKEN", "")
+        if len(expected) < 32:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "服务端尚未配置有效的管理认证密钥，写入接口已安全关闭"},
+            )
+        authorization = request.headers.get("Authorization", "")
+        scheme, _, supplied = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not supplied:
+            return JSONResponse(status_code=401, content={"detail": "需要管理员身份认证"})
+        if not hmac.compare_digest(supplied, expected):
+            return JSONResponse(status_code=401, content={"detail": "管理员认证凭据无效"})
+    return await call_next(request)
 
 def resolve_base_dir(backend_dir: Path) -> Path:
     """兼容本机 backend/ 子目录与 Docker 中直接复制到 /app 的目录布局。"""
