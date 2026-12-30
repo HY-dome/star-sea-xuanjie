@@ -15,7 +15,15 @@ app.add_middleware(CORSMiddleware, allow_origins=cors_origins,
                    allow_methods=["GET", "POST", "PUT", "OPTIONS"],
                    allow_headers=["Content-Type", "Authorization"])
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+def resolve_base_dir(backend_dir: Path) -> Path:
+    """兼容本机 backend/ 子目录与 Docker 中直接复制到 /app 的目录布局。"""
+    backend_dir = backend_dir.resolve()
+    project_dir = backend_dir.parent
+    manifest = project_dir / "data" / "v2.6" / "v2.6_migration_manifest.json"
+    return project_dir if manifest.is_file() else backend_dir
+
+
+BASE_DIR = resolve_base_dir(Path(__file__).resolve().parent)
 DB_PATH = Path(os.getenv("XUANJIE_CONTENT_DB", str(BASE_DIR / "data" / "content_archive.sqlite3")))
 content_store = ContentStore(DB_PATH)
 
