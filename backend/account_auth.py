@@ -1,0 +1,150 @@
+"""独立账户、密码哈希与可撤销服务端会话。"""
+from __future__ import annotations
+import hashlib, hmac, re, secrets, sqlite3, time
+from pathlib import Path
+
+PBKDF2_ITERATIONS = 600_000
+SESSION_TTL_SECONDS = 8 * 60 * 60
+LOGIN_WINDOW_SECONDS = 15 * 60
+LOGIN_MAX_FAILURES = 5
+USERNAME_PATTERN = re.compile(r"^[a-zA-Z0-9_.-]{3,64}$")
+ROLES = {"ADMIN", "EDITOR", "REVIEWER", "READ_ONLY"}
+
+class AccountAuthStore:
+    def __init__(self, db_path: Path):
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_db()
+
+    def _connect(self):
+        conn = sqlite3.connect(self.db_path, timeout=10)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        return conn
+
+    def _init_db(self):
+        with self._connect() as conn:
+            conn.executescript("""
+            CREATE TABLE IF NOT EXISTS auth_accounts (
+                id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('ADMIN','EDITOR','REVIEWER','READ_ONLY')),
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+            );
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                token_hash TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL REFERENCES auth_accounts(id) ON DELETE CASCADE,
+                created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER
+            );
+            CREATE INDEX IF NOT EXISTS idx_auth_sessions_account ON auth_sessions(account_id);
+            CREATE TABLE IF NOT EXISTS auth_login_attempts (
+                username_key TEXT PRIMARY KEY, window_started INTEGER NOT NULL, failures INTEGER NOT NULL
+            );
+            """)
+
+    @staticmethod
+    def _password_hash(password: str, salt: bytes | None = None) -> str:
+        salt = salt or secrets.token_bytes(16)
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, PBKDF2_ITERATIONS)
+        return f"pbkdf2_sha256\u0024{PBKDF2_ITERATIONS}\u0024{salt.hex()}\u0024{digest.hex()}"
+
+    @staticmethod
+    def _verify_password(password: str, encoded: str) -> bool:
+        try:
+            algorithm, iterations, salt_hex, digest_hex = encoded.split("\u0024", 3)
+            if algorithm != "pbkdf2_sha256" or int(iterations) < 300_000: return False
+            candidate = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt_hex), int(iterations)).hex()
+            return hmac.compare_digest(candidate, digest_hex)
+        except (ValueError, TypeError):
+            return False
+
+    def count_accounts(self):
+        with self._connect() as conn: return int(conn.execute("SELECT COUNT(*) FROM auth_accounts").fetchone()[0])
+
+    def create_account(self, username: str, password: str, role: str):
+        username, role = username.strip(), role.upper()
+        if not USERNAME_PATTERN.fullmatch(username): raise ValueError("账户名须为3至64位字母、数字、点、下划线或连字符")
+        if len(password) < 12 or len(password) > 256: raise ValueError("密码长度必须为12至256个字符")
+        if role not in ROLES: raise ValueError("无效的账户角色")
+        account_id = secrets.token_hex(16)
+        try:
+            with self._connect() as conn:
+                conn.execute("INSERT INTO auth_accounts(id,username,password_hash,role) VALUES(?,?,?,?)",
+                    (account_id, username, self._password_hash(password), role))
+        except sqlite3.IntegrityError as exc: raise ValueError("账户名已存在") from exc
+        return self.get_account(account_id)
+
+    def create_initial_admin(self, username: str, password: str):
+        if self.count_accounts() != 0: raise ValueError("账户系统已初始化")
+        return self.create_account(username, password, "ADMIN")
+
+    def get_account(self, account_id: str):
+        with self._connect() as conn:
+            row = conn.execute("SELECT id,username,role,enabled,created_at,updated_at FROM auth_accounts WHERE id=?", (account_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_accounts(self):
+        with self._connect() as conn:
+            rows = conn.execute("SELECT id,username,role,enabled,created_at,updated_at FROM auth_accounts ORDER BY created_at,id").fetchall()
+        return [dict(row) for row in rows]
+
+    def update_account(self, account_id: str, role: str | None = None, enabled: bool | None = None):
+        account = self.get_account(account_id)
+        if not account: raise LookupError("账户不存在")
+        next_role = role.upper() if role is not None else account["role"]
+        if next_role not in ROLES: raise ValueError("无效的账户角色")
+        next_enabled = account["enabled"] if enabled is None else int(enabled)
+        with self._connect() as conn:
+            if account["role"] == "ADMIN" and (next_role != "ADMIN" or not next_enabled):
+                admins = conn.execute("SELECT COUNT(*) FROM auth_accounts WHERE role='ADMIN' AND enabled=1").fetchone()[0]
+                if admins <= 1: raise ValueError("不能禁用或降级最后一个启用的管理员")
+            conn.execute("UPDATE auth_accounts SET role=?,enabled=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?",
+                (next_role, next_enabled, account_id))
+            if not next_enabled or next_role != account["role"]:
+                conn.execute("UPDATE auth_sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL", (int(time.time()), account_id))
+        return self.get_account(account_id)
+
+    def _rate_limited(self, username: str):
+        now = int(time.time()); key = hashlib.sha256(username.strip().lower().encode()).hexdigest()
+        with self._connect() as conn: row = conn.execute("SELECT window_started,failures FROM auth_login_attempts WHERE username_key=?", (key,)).fetchone()
+        return bool(row and now-row["window_started"] < LOGIN_WINDOW_SECONDS and row["failures"] >= LOGIN_MAX_FAILURES)
+
+    def _record_login_failure(self, username: str):
+        now = int(time.time()); key = hashlib.sha256(username.strip().lower().encode()).hexdigest()
+        with self._connect() as conn:
+            row = conn.execute("SELECT window_started,failures FROM auth_login_attempts WHERE username_key=?", (key,)).fetchone()
+            if not row or now-row["window_started"] >= LOGIN_WINDOW_SECONDS:
+                conn.execute("INSERT OR REPLACE INTO auth_login_attempts(username_key,window_started,failures) VALUES(?,?,1)", (key,now))
+            else: conn.execute("UPDATE auth_login_attempts SET failures=failures+1 WHERE username_key=?", (key,))
+
+    def login(self, username: str, password: str):
+        username = username.strip()
+        if self._rate_limited(username): raise PermissionError("登录尝试过多，请15分钟后重试")
+        with self._connect() as conn: row = conn.execute("SELECT * FROM auth_accounts WHERE username=? COLLATE NOCASE", (username,)).fetchone()
+        if not row or not row["enabled"] or not self._verify_password(password, row["password_hash"] if row else ""):
+            self._record_login_failure(username); raise PermissionError("账户名或密码错误")
+        key = hashlib.sha256(username.lower().encode()).hexdigest()
+        with self._connect() as conn: conn.execute("DELETE FROM auth_login_attempts WHERE username_key=?", (key,))
+        token = secrets.token_urlsafe(48); now = int(time.time())
+        with self._connect() as conn:
+            conn.execute("INSERT INTO auth_sessions(token_hash,account_id,created_at,expires_at) VALUES(?,?,?,?)",
+                (hashlib.sha256(token.encode()).hexdigest(), row["id"], now, now+SESSION_TTL_SECONDS))
+        return token, self.get_account(row["id"]), now+SESSION_TTL_SECONDS
+
+    def resolve_session(self, token: str):
+        if not token: return None
+        digest = hashlib.sha256(token.encode()).hexdigest(); now = int(time.time())
+        with self._connect() as conn:
+            row = conn.execute("""SELECT a.id,a.username,a.role,a.enabled,s.expires_at
+                FROM auth_sessions s JOIN auth_accounts a ON a.id=s.account_id
+                WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.enabled=1""", (digest,now)).fetchone()
+        return dict(row) if row else None
+
+    def revoke_session(self, token: str):
+        if not token: return False
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        with self._connect() as conn:
+            cursor = conn.execute("UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL", (int(time.time()),digest))
+        return cursor.rowcount > 0
