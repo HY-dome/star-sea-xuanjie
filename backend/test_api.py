@@ -26,11 +26,16 @@ class ContentApiTests(unittest.TestCase):
         os.environ["XUANJIE_EDITOR_TOKEN"] = self.test_editor_token
         os.environ["XUANJIE_REVIEWER_TOKEN"] = self.test_reviewer_token
         os.environ["XUANJIE_READONLY_TOKEN"] = self.test_readonly_token
+        self.previous_auth_store = main.auth_store
         main.content_store = main.ContentStore(Path(self.temp_dir.name) / "api-test.sqlite3")
+        from account_auth import AccountAuthStore
+        main.auth_store = AccountAuthStore(Path(self.temp_dir.name) / "auth-test.sqlite3")
         self.client = TestClient(app, headers={"Authorization": f"Bearer {self.test_admin_token}"})
 
     def tearDown(self):
         self.client.close()
+        import main
+        main.auth_store = self.previous_auth_store
         for key, value in self.previous_role_tokens.items():
             if value is None:
                 os.environ.pop(key, None)
@@ -38,6 +43,65 @@ class ContentApiTests(unittest.TestCase):
                 os.environ[key] = value
         self.temp_dir.cleanup()
 
+
+
+    def test_account_bootstrap_login_me_logout_and_session_revocation(self):
+        bootstrap = self.client.post("/api/auth/bootstrap", json={"username": "root.admin", "password": "correct-horse-battery-1"})
+        self.assertEqual(bootstrap.status_code, 200)
+        duplicate = self.client.post("/api/auth/bootstrap", json={"username": "other.admin", "password": "correct-horse-battery-2"})
+        self.assertEqual(duplicate.status_code, 409)
+        login = self.client.post("/api/auth/login", json={"username": "root.admin", "password": "correct-horse-battery-1"})
+        self.assertEqual(login.status_code, 200)
+        token = login.json()["access_token"]
+        headers = {"Authorization": "Bearer " + token}
+        me = self.client.get("/api/auth/me", headers=headers)
+        self.assertEqual(me.status_code, 200)
+        self.assertEqual(me.json()["account"]["username"], "root.admin")
+        self.assertEqual(me.json()["account"]["role"], "ADMIN")
+        self.assertEqual(self.client.post("/api/auth/logout", headers=headers).status_code, 200)
+        self.assertEqual(self.client.get("/api/auth/me", headers=headers).status_code, 401)
+
+    def test_account_password_hash_is_not_plaintext_and_login_rate_limited(self):
+        import main
+        main.auth_store.create_initial_admin("rate.admin", "correct-horse-battery-3")
+        with main.auth_store._connect() as conn:
+            stored = conn.execute("SELECT password_hash FROM auth_accounts WHERE username='rate.admin'").fetchone()[0]
+        self.assertTrue(stored.startswith("pbkdf2_sha256$"))
+        self.assertNotIn("correct-horse-battery-3", stored)
+        for _ in range(5):
+            response = self.client.post("/api/auth/login", json={"username": "rate.admin", "password": "wrong-password"})
+            self.assertEqual(response.status_code, 401)
+        limited = self.client.post("/api/auth/login", json={"username": "rate.admin", "password": "correct-horse-battery-3"})
+        self.assertEqual(limited.status_code, 429)
+
+    def test_admin_can_create_and_disable_individual_accounts(self):
+        bootstrap = self.client.post("/api/auth/bootstrap", json={"username": "owner.admin", "password": "correct-horse-battery-4"})
+        self.assertEqual(bootstrap.status_code, 200)
+        login = self.client.post("/api/auth/login", json={"username": "owner.admin", "password": "correct-horse-battery-4"}).json()
+        admin_headers = {"Authorization": "Bearer " + login["access_token"]}
+        created = self.client.post("/api/admin/accounts", headers=admin_headers,
+            json={"username": "story.editor", "password": "correct-horse-battery-5", "role": "EDITOR"})
+        self.assertEqual(created.status_code, 200)
+        account_id = created.json()["account"]["id"]
+        editor_login = self.client.post("/api/auth/login", json={"username": "story.editor", "password": "correct-horse-battery-5"}).json()
+        editor_headers = {"Authorization": "Bearer " + editor_login["access_token"]}
+        self.assertEqual(self.client.post("/api/v1/content/inspect", headers=editor_headers,
+            json={"filename":"个人账户测试.md","content":"编辑账户可写入"}).status_code, 200)
+        disabled = self.client.patch("/api/admin/accounts/" + account_id, headers=admin_headers, json={"enabled": False})
+        self.assertEqual(disabled.status_code, 200)
+        self.assertEqual(self.client.get("/api/auth/me", headers=editor_headers).status_code, 401)
+        self.assertEqual(self.client.post("/api/auth/login", json={
+            "username": "story.editor", "password": "correct-horse-battery-5"}).status_code, 401)
+
+    def test_account_management_requires_admin_and_prevents_last_admin_lockout(self):
+        self.client.post("/api/auth/bootstrap", json={"username": "only.admin", "password": "correct-horse-battery-6"})
+        login = self.client.post("/api/auth/login", json={"username": "only.admin", "password": "correct-horse-battery-6"}).json()
+        headers = {"Authorization": "Bearer " + login["access_token"]}
+        account_id = login["account"]["id"]
+        last_admin = self.client.patch("/api/admin/accounts/" + account_id, headers=headers, json={"enabled": False})
+        self.assertEqual(last_admin.status_code, 409)
+        denied = self.client.get("/api/admin/accounts", headers={"Authorization": "Bearer " + self.test_editor_token})
+        self.assertEqual(denied.status_code, 403)
 
     def test_write_api_rejects_missing_or_invalid_admin_token(self):
         missing = self.client.post("/api/v1/content/inspect", headers={"Authorization": ""}, json={
