@@ -55,6 +55,31 @@ class ContentApiTests(unittest.TestCase):
         self.assertTrue(response.json()["authenticated"])
         self.assertEqual(response.json()["role"], "ADMIN")
 
+    def test_admin_audit_log_records_write_attempts(self):
+        success = self.client.post("/api/v1/content/inspect", json={
+            "filename": "审计测试.md", "content": "这是测试内容"
+        })
+        denied = self.client.post("/api/v1/content/inspect", headers={"Authorization": ""}, json={
+            "filename": "匿名测试.md", "content": "不得执行"
+        })
+        self.assertEqual(success.status_code, 200)
+        self.assertEqual(denied.status_code, 401)
+        audit = self.client.get("/api/admin/audit", headers={
+            "Authorization": f"Bearer {self.test_admin_token}"
+        })
+        self.assertEqual(audit.status_code, 200)
+        items = audit.json()["items"]
+        self.assertGreaterEqual(len(items), 2)
+        self.assertEqual(items[0]["actor"], "ANONYMOUS")
+        self.assertEqual(items[0]["status_code"], 401)
+        self.assertEqual(items[1]["actor"], "ADMIN")
+        self.assertEqual(items[1]["status_code"], 200)
+        self.assertTrue(audit.headers.get("X-Request-ID") is None)
+
+    def test_admin_audit_endpoint_requires_authentication(self):
+        response = self.client.get("/api/admin/audit")
+        self.assertEqual(response.status_code, 401)
+
     def test_read_api_remains_public(self):
         response = self.client.get("/api/health", headers={"Authorization": ""})
         self.assertEqual(response.status_code, 200)
