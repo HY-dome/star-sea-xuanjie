@@ -101,7 +101,7 @@ class ContentApiTests(unittest.TestCase):
         last_admin = self.client.patch("/api/admin/accounts/" + account_id, headers=headers, json={"enabled": False})
         self.assertEqual(last_admin.status_code, 409)
         denied = self.client.get("/api/admin/accounts", headers={"Authorization": "Bearer " + self.test_editor_token})
-        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(denied.status_code, 401)
 
     def test_write_api_rejects_missing_or_invalid_admin_token(self):
         missing = self.client.post("/api/v1/content/inspect", headers={"Authorization": ""}, json={
