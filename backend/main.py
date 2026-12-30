@@ -1,0 +1,306 @@
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from content_ingest import ContentStore, inspect_content, load_manifest, validate_manifest
+
+app = FastAPI(title="星海玄界服务接口", description="星海玄界数字宇宙应用后端服务", version="0.2.17")
+cors_origins = [origin.strip() for origin in os.getenv(
+    "XUANJIE_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+).split(",") if origin.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=cors_origins,
+                   allow_methods=["GET", "POST", "PUT", "OPTIONS"],
+                   allow_headers=["Content-Type", "Authorization"])
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DB_PATH = Path(os.getenv("XUANJIE_CONTENT_DB", str(BASE_DIR / "data" / "content_archive.sqlite3")))
+content_store = ContentStore(DB_PATH)
+
+class SimulationConfig(BaseModel):
+    mode: str = Field(default="hybrid", pattern="^(hybrid|real|fantasy)$")
+    time_scale: float = Field(default=1.0, gt=0, le=100000)
+    paused: bool = False
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "service": "star-sea-xuanjie-api", "utc": datetime.now(timezone.utc).isoformat()}
+
+@app.get("/api/v1/space/layers")
+def get_layers():
+    return {"items": [
+        {"id":"U01","name":"尘微境"},{"id":"U02","name":"星壤境"},{"id":"U03","name":"星宫境"},
+        {"id":"U04","name":"星簇境"},{"id":"U05","name":"道云境"},{"id":"U06","name":"星河境"},
+        {"id":"U07","name":"万界境"},{"id":"U08","name":"神庭境"},{"id":"U09","name":"超星天域"},
+        {"id":"U10","name":"诸天长垣"},{"id":"U11","name":"现世诸天"}
+    ]}
+
+@app.post("/api/v1/simulation/config")
+def set_config(config: SimulationConfig):
+    return {"accepted": True, "config": config.model_dump(), "note": "当前版本仅校验配置，尚未接入完整模拟引擎。"}
+
+class ContentInspectRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content: str = Field(max_length=12 * 1024 * 1024)
+    source_kind: str = Field(default="USER_PROVIDED", max_length=64)
+    evidence_status: str = Field(default="P-PENDING", max_length=32)
+
+class ContentIngestRequest(ContentInspectRequest):
+    source_reference: str = Field(default="", max_length=2048)
+
+class ContentBatchIngestRequest(BaseModel):
+    items: list[ContentIngestRequest] = Field(min_length=1, max_length=50)
+
+class ContentReviewRequest(BaseModel):
+    action: str = Field(min_length=1, max_length=32)
+    note: str = Field(default="", max_length=4000)
+
+class WorldEntityRequest(BaseModel):
+    entity_type: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=8000)
+
+class EntitySourceRequest(BaseModel):
+    record_id: str = Field(min_length=1, max_length=64)
+    relation: str = Field(default="MENTIONS", max_length=40)
+    note: str = Field(default="", max_length=2000)
+
+class EntityRelationRequest(BaseModel):
+    target_entity_id: str = Field(min_length=1, max_length=64)
+    relation: str = Field(min_length=1, max_length=40)
+    note: str = Field(default="", max_length=2000)
+
+class EventTimelineRequest(BaseModel):
+    event_date: str = Field(min_length=1, max_length=120)
+    date_precision: str = Field(default="UNKNOWN", max_length=20)
+    location_entity_id: str = Field(default="", max_length=64)
+    era_code: str = Field(default="", max_length=32)
+    year_in_era: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    day_in_year: int | None = Field(default=None, ge=0, le=10_000_000)
+
+class EventParticipantRequest(BaseModel):
+    participant_entity_id: str = Field(min_length=1, max_length=64)
+    role: str = Field(min_length=1, max_length=32)
+    note: str = Field(default="", max_length=2000)
+
+class CharacterCultivationRequest(BaseModel):
+    realm: str = Field(min_length=1, max_length=32)
+    substage: str = Field(default="", max_length=80)
+    detail: str = Field(default="", max_length=500)
+    era_code: str = Field(default="", max_length=32)
+    year_in_era: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    note: str = Field(default="", max_length=2000)
+    source_record_id: str = Field(default="", max_length=64)
+
+class CharacterAffiliationRequest(BaseModel):
+    organization_entity_id: str = Field(min_length=1, max_length=64)
+    role: str = Field(default="", max_length=120)
+    start_era_code: str = Field(default="", max_length=32)
+    start_year: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    end_era_code: str = Field(default="", max_length=32)
+    end_year: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    note: str = Field(default="", max_length=2000)
+    source_record_id: str = Field(default="", max_length=64)
+
+class WorldEraRequest(BaseModel):
+    era_code: str = Field(min_length=1, max_length=32)
+    era_name: str = Field(min_length=1, max_length=120)
+    order_index: int = Field(ge=0, le=1_000_000)
+    description: str = Field(default="", max_length=4000)
+
+@app.post("/api/v1/content/inspect")
+def inspect_source(request: ContentInspectRequest):
+    try:
+        return inspect_content(request.filename, request.content, request.source_kind, request.evidence_status)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@app.post("/api/v1/content/ingest")
+def ingest_source(request: ContentIngestRequest):
+    try:
+        return content_store.ingest(request.filename, request.content, request.source_kind,
+                                    request.source_reference, request.evidence_status)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@app.post("/api/v1/content/ingest-batch")
+def ingest_content_batch(request: ContentBatchIngestRequest):
+    try:
+        payload = [item.model_dump() for item in request.items]
+        items = content_store.ingest_many(payload)
+        return {"items": items, "count": len(items), "atomic": True,
+                "canon_write_allowed": False,
+                "message": "整批资料已保存至审核区；未写入正式世界档案。"}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@app.get("/api/v1/content/records")
+def list_content_records(status: str | None = None, keyword: str | None = Query(default=None, max_length=120), limit: int = Query(default=50, ge=1, le=200)):
+    return {"items": content_store.list_records(status, limit, keyword)}
+
+@app.get("/api/v1/content/stats")
+def get_content_stats():
+    return content_store.content_stats()
+
+@app.get("/api/v1/content/records/{record_id}")
+def get_content_record(record_id: str):
+    record = content_store.get_record(record_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="资料记录不存在")
+    return record
+
+@app.post("/api/v1/content/records/{record_id}/review")
+def review_content_record(record_id: str, request: ContentReviewRequest):
+    try:
+        record = content_store.review(record_id, request.action, request.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not record:
+        raise HTTPException(status_code=404, detail="资料记录不存在")
+    return record
+
+@app.get("/api/v1/content/manifest-check")
+def check_content_manifest():
+    manifest_path = BASE_DIR / "data" / "v2.6" / "v2.6_migration_manifest.json"
+    if not manifest_path.exists():
+        raise HTTPException(status_code=503, detail="迁移清单文件不存在")
+    return validate_manifest(load_manifest(manifest_path))
+
+
+@app.post("/api/v1/world/entities")
+def create_world_entity(request: WorldEntityRequest):
+    try:
+        return content_store.create_entity(request.entity_type, request.name, request.description)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@app.get("/api/v1/world/entities")
+def list_world_entities(entity_type: str | None = None, limit: int = Query(default=100, ge=1, le=200)):
+    return {"items": content_store.list_entities(entity_type, limit)}
+
+@app.get("/api/v1/world/entities/{entity_id}")
+def get_world_entity(entity_id: str):
+    entity = content_store.get_entity(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="世界实体不存在")
+    return entity
+
+@app.post("/api/v1/world/entities/{entity_id}/sources")
+def link_world_entity_source(entity_id: str, request: EntitySourceRequest):
+    try:
+        return content_store.link_entity_source(entity_id, request.record_id, request.relation, request.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/world/entities/{entity_id}/relations")
+def create_entity_relation(entity_id: str, request: EntityRelationRequest):
+    try:
+        return content_store.link_entities(entity_id, request.target_entity_id, request.relation, request.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+@app.get("/api/v1/world/graph")
+def get_world_graph(limit: int = Query(default=200, ge=1, le=500)):
+    return content_store.list_world_graph(limit)
+
+@app.get("/api/v1/world/entities/{entity_id}/relations")
+def get_entity_relations(entity_id: str):
+    try:
+        return {"items": content_store.list_entity_relations(entity_id), "canon_write_allowed": False}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+@app.post("/api/v1/world/time/eras")
+def create_world_era(request: WorldEraRequest):
+    try:
+        return content_store.create_era(request.era_code, request.era_name, request.order_index,
+                                        request.description)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@app.get("/api/v1/world/time/eras")
+def list_world_eras():
+    return {"items": content_store.list_eras(), "canon_write_allowed": False}
+
+@app.put("/api/v1/world/events/{entity_id}/timeline")
+def set_event_timeline(entity_id: str, request: EventTimelineRequest):
+    try:
+        return content_store.set_event_date(entity_id, request.event_date, request.date_precision,
+                                             request.location_entity_id, request.era_code,
+                                             request.year_in_era, request.day_in_year)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+@app.get("/api/v1/world/events/timeline")
+def get_event_timeline():
+    return {"items": content_store.list_event_timeline(), "canon_write_allowed": False}
+
+@app.post("/api/v1/world/events/{event_entity_id}/participants")
+def add_event_participant(event_entity_id: str, request: EventParticipantRequest):
+    try:
+        return content_store.add_event_participant(event_entity_id, request.participant_entity_id,
+                                                   request.role, request.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+@app.get("/api/v1/world/events/{event_entity_id}/participants")
+def list_event_participants(event_entity_id: str):
+    try:
+        return {"items": content_store.list_event_participants(event_entity_id),
+                "canon_write_allowed": False}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+@app.get("/api/v1/world/characters/{character_entity_id}/biography")
+def get_character_biography(character_entity_id: str):
+    try:
+        return content_store.get_character_biography_timeline(character_entity_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+@app.post("/api/v1/world/characters/{character_entity_id}/cultivation")
+def add_character_cultivation(character_entity_id: str, request: CharacterCultivationRequest):
+    try:
+        return content_store.add_cultivation_record(character_entity_id, request.realm, request.substage,
+            request.detail, request.era_code, request.year_in_era, request.note, request.source_record_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+@app.get("/api/v1/world/characters/{character_entity_id}/cultivation")
+def list_character_cultivation(character_entity_id: str):
+    try:
+        return {"items": content_store.list_cultivation_history(character_entity_id), "canon_write_allowed": False}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+@app.post("/api/v1/world/characters/{character_entity_id}/affiliations")
+def add_character_affiliation(character_entity_id: str, request: CharacterAffiliationRequest):
+    try:
+        return content_store.add_character_affiliation(character_entity_id, request.organization_entity_id,
+            request.role, request.start_era_code, request.start_year, request.end_era_code,
+            request.end_year, request.note, request.source_record_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+@app.get("/api/v1/world/characters/{character_entity_id}/affiliations")
+def list_character_affiliations(character_entity_id: str):
+    try:
+        return {"items": content_store.list_character_affiliations(character_entity_id), "canon_write_allowed": False}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+

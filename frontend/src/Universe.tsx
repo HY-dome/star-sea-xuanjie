@@ -1,0 +1,62 @@
+import { useEffect, useRef } from 'react'
+import * as THREE from 'three'
+import { bodies, type Body } from './data'
+
+export default function Universe({mode, running, speed, onSelect}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void}) {
+ const host=useRef<HTMLDivElement>(null)
+ const state=useRef({running,speed,mode,onSelect})
+ state.current={running,speed,mode,onSelect}
+ useEffect(()=>{
+  if(!host.current) return
+  const el=host.current
+  const scene=new THREE.Scene()
+  scene.background=new THREE.Color('#050914')
+  scene.fog=new THREE.FogExp2('#050914',.012)
+  const camera=new THREE.PerspectiveCamera(55,el.clientWidth/el.clientHeight,.1,1000)
+  camera.position.set(0,8,17)
+  const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false})
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
+  renderer.setSize(el.clientWidth,el.clientHeight)
+  renderer.outputColorSpace=THREE.SRGBColorSpace
+  el.appendChild(renderer.domElement)
+  const group=new THREE.Group(); scene.add(group)
+  scene.add(new THREE.AmbientLight(0x7895bd,1.4))
+  const sun=new THREE.PointLight(0xffffff,90,80); scene.add(sun)
+  const starGeo=new THREE.BufferGeometry()
+  const positions=new Float32Array(2400*3)
+  for(let i=0;i<2400;i++){positions[i*3]=(Math.random()-.5)*100;positions[i*3+1]=(Math.random()-.5)*70;positions[i*3+2]=(Math.random()-.5)*100}
+  starGeo.setAttribute('position',new THREE.BufferAttribute(positions,3))
+  const stars=new THREE.Points(starGeo,new THREE.PointsMaterial({color:0x9bcfff,size:.055,transparent:true,opacity:.8}))
+  scene.add(stars)
+  const sunMesh=new THREE.Mesh(new THREE.SphereGeometry(.8,32,32),new THREE.MeshBasicMaterial({color:0xffd58a}))
+  group.add(sunMesh)
+  const objects=bodies.map((b)=>{
+   const pivot=new THREE.Group(); group.add(pivot)
+   const mesh=new THREE.Mesh(new THREE.SphereGeometry(b.size,28,28),new THREE.MeshStandardMaterial({color:b.color,roughness:.8,emissive:b.color,emissiveIntensity:.12}))
+   mesh.position.x=b.distance;pivot.add(mesh)
+   const ring=new THREE.Mesh(new THREE.RingGeometry(b.distance-.008,b.distance+.008,100),new THREE.MeshBasicMaterial({color:0x55708f,side:THREE.DoubleSide,transparent:true,opacity:.38}))
+   ring.rotation.x=-Math.PI/2;group.add(ring)
+   mesh.userData.body=b
+   return {pivot,mesh,b}
+  })
+  const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2()
+  const click=(e:MouseEvent)=>{const r=renderer.domElement.getBoundingClientRect();pointer.x=((e.clientX-r.left)/r.width)*2-1;pointer.y=-((e.clientY-r.top)/r.height)*2+1;raycaster.setFromCamera(pointer,camera);const hit=raycaster.intersectObjects(objects.map(o=>o.mesh))[0];if(hit)state.current.onSelect(hit.object.userData.body as Body)}
+  renderer.domElement.addEventListener('click',click)
+  let frame=0, time=0, raf=0, dragging=false, lastX=0,lastY=0
+  const down=(e:PointerEvent)=>{dragging=true;lastX=e.clientX;lastY=e.clientY}
+  const move=(e:PointerEvent)=>{if(!dragging)return;group.rotation.y+=(e.clientX-lastX)*.005;group.rotation.x+=(e.clientY-lastY)*.005;lastX=e.clientX;lastY=e.clientY}
+  const up=()=>dragging=false
+  renderer.domElement.addEventListener('pointerdown',down);window.addEventListener('pointermove',move);window.addEventListener('pointerup',up)
+  const wheel=(e:WheelEvent)=>{camera.position.z=THREE.MathUtils.clamp(camera.position.z+e.deltaY*.012,5,45)}
+  renderer.domElement.addEventListener('wheel',wheel,{passive:true})
+  const animate=()=>{raf=requestAnimationFrame(animate);if(state.current.running)time+=.002*state.current.speed
+   objects.forEach(o=>{o.pivot.rotation.y=time*o.b.orbit+o.b.phase})
+   stars.rotation.y+=.00008
+   renderer.render(scene,camera);frame++
+  };animate()
+  const resize=()=>{if(!el.isConnected)return;camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight)}
+  const observer=new ResizeObserver(resize);observer.observe(el)
+  return ()=>{cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.dispose();el.removeChild(renderer.domElement);scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose()}})}
+ },[])
+ return <div className="universe" ref={host}><div className="scene-hint">按住拖动可旋转 · 滚动滚轮可缩放 · 点击天体查看信息</div><div className="scene-mode">{mode==='real'?'真实宇宙模式':mode==='fantasy'?'玄界模式':'双体系融合模式'}</div></div>
+}

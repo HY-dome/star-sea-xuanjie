@@ -1,0 +1,1816 @@
+{
+  "project": "STAR SEA XUANJIE",
+  "source_project": "《星海玄界》V2.6",
+  "migration_version": "0.2.0",
+  "migration_scope": "所有当前可恢复的V2.6世界观、目录、编号体系、规则框架和卷级剧情档案",
+  "content_policy": {
+    "novel_writing": "停止作为项目目标；保留原有剧情规划为世界历史/事件档案",
+    "preserve_ids": true,
+    "no_fabrication": true,
+    "unknowns": "保留P-PENDING状态，不自动补造",
+    "separate_evidence_states": [
+      "O-VERIFIED",
+      "O-PARTIAL",
+      "R-RESTORED",
+      "C-CONFIRMED",
+      "D-DESIGNED",
+      "P-PENDING",
+      "X-CONFLICT",
+      "RETIRED"
+    ]
+  },
+  "known_totals": {
+    "space_layers": 11,
+    "planned_volumes": 20,
+    "planned_chapters": 2900,
+    "character_ids": 136,
+    "known_character_names": 116,
+    "pending_character_names": "CHAR-087—106",
+    "known_locations": 23
+  },
+  "volumes": [
+    {
+      "volume_id": "SHX-VOL-01",
+      "number": 1,
+      "title": "玄初少年",
+      "planned_chapters": 100,
+      "realm_progression": "凡人→炼气后期",
+      "summary": "青石少年、初窥仙门、引灵、外门、丹霞、黑风山脉、古洞、万宗争锋、玄阳遗秘",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-02",
+      "number": 2,
+      "title": "青云问道",
+      "planned_chapters": 110,
+      "realm_progression": "炼气后期→筑基初期",
+      "summary": "青云宗派系、地下古阵、星门古籍",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-03",
+      "number": 3,
+      "title": "万宗争锋",
+      "planned_chapters": 120,
+      "realm_progression": "筑基初期→筑基后期",
+      "summary": "万宗大会、万剑葬谷、古阵崩塌、九曜星域标记",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-04",
+      "number": 4,
+      "title": "玄初秘史",
+      "planned_chapters": 130,
+      "realm_progression": "筑基后期→金丹",
+      "summary": "玄初道庭；玄初星超级阵法阵基；第八纪元末灾变；灵脉主动封存；三宗源自道庭阵道、剑道、丹道；玄阳老祖参与封存但不全知；林玄约115—125章突破金丹；星门部分恢复",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-05",
+      "number": 5,
+      "title": "星舟初航",
+      "planned_chapters": 120,
+      "realm_progression": "金丹初期→金丹中期",
+      "summary": "星际贸易、星舟、苍木龙裔、星空古舰、九曜航道；敖苍、零进入主线",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-06",
+      "number": 6,
+      "title": "九曜星域",
+      "planned_chapters": 130,
+      "realm_progression": "金丹中期→金丹后期",
+      "summary": "九曜系统：天阳、太阴、青木、赤炎、玄海、紫雷、金阙、幽冥、归墟；九大势力",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-07",
+      "number": 7,
+      "title": "星簇风云",
+      "planned_chapters": 140,
+      "realm_progression": "金丹后期→元婴初期",
+      "summary": "九曜星簇、九曜星盟、星海商盟、万星自由联盟",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-08",
+      "number": 8,
+      "title": "葬星云海",
+      "planned_chapters": 150,
+      "realm_progression": "元婴初期→元婴后期",
+      "summary": "星云风暴、空间裂隙、时间乱流、记忆侵蚀、古阵反噬、星兽；第八纪元灾变因果链",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-09",
+      "number": 9,
+      "title": "银河仙庭",
+      "planned_chapters": 150,
+      "realm_progression": "元婴后期→化神初期",
+      "summary": "银河仙庭机构；玄初星曾是银河仙庭远古星门体系节点；无相渗透",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-10",
+      "number": 10,
+      "title": "万界道盟",
+      "planned_chapters": 150,
+      "realm_progression": "化神初期→化神中期",
+      "summary": "U07；联盟成员自治；守序、自治、强硬三派；星门兼具交通和封印功能",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-11",
+      "number": 11,
+      "title": "星河战争",
+      "planned_chapters": 160,
+      "realm_progression": "化神中期→化神后期",
+      "summary": "战争十单元；外交、情报、封锁、难民、补给、军团损耗、文明选择、战后秩序",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-12",
+      "number": 12,
+      "title": "仙道飞升",
+      "planned_chapters": 160,
+      "realm_progression": "化神后期→炼虚初期",
+      "summary": "U08；虚界雏形、空间道基、神魂修复、空间天劫",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-13",
+      "number": 13,
+      "title": "诸天神庭",
+      "planned_chapters": 160,
+      "realm_progression": "炼虚初期→炼虚中期",
+      "summary": "四派；世界树根系只连接部分空间节点；纪元守墓人",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-14",
+      "number": 14,
+      "title": "超星天域",
+      "planned_chapters": 160,
+      "realm_progression": "炼虚中期→炼虚后期",
+      "summary": "U09十区；宇宙网与世界树根系不同；机械军团分阵营和命令",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-15",
+      "number": 15,
+      "title": "纪元守墓人",
+      "planned_chapters": 160,
+      "realm_progression": "炼虚后期→合体初期",
+      "summary": "纪元档案、长垣、封印、守墓人组织；十单元：守墓人来信、纪元档案、长垣旧迹、五派立场、第八纪元封印、失落星网、守墓人内变、合体问道、长垣异常、纪元之门",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-16",
+      "number": 16,
+      "title": "寂灭之战",
+      "planned_chapters": 160,
+      "realm_progression": "合体初期→合体后期",
+      "summary": "长垣、星网、文明迁徙、机械旧令；十单元：寂灭征兆、长垣告急、星网断裂、文明迁徙、机械旧令、封印危机、诸天联军、合体问道、寂灭决战、战后长垣",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-17",
+      "number": 17,
+      "title": "宇宙边界",
+      "planned_chapters": 160,
+      "realm_progression": "合体后期→大乘初期",
+      "summary": "七区：诸天长垣外围、星网稀疏带、寂灭边界、时空断层、混沌接触带、无光深域、边界观测区；可观测边缘不等于真实宇宙边缘",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-18",
+      "number": 18,
+      "title": "混沌之外",
+      "planned_chapters": 160,
+      "realm_progression": "大乘初期→大乘后期",
+      "summary": "七区：混沌浅海、混沌流域、无界荒域、宇宙残骸区、多界交汇区、混沌生命域、太初遗迹带；第124章大乘中期、第127章大乘后期、第128章稳定",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-19",
+      "number": 19,
+      "title": "太初真相",
+      "planned_chapters": 160,
+      "realm_progression": "大乘后期→渡劫初期",
+      "summary": "原初五阶段假说、五大创世存在暂称；第79章大乘圆满、第126章渡劫初期、第128章稳定",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    },
+    {
+      "volume_id": "SHX-VOL-20",
+      "number": 20,
+      "title": "大道终章",
+      "planned_chapters": 160,
+      "realm_progression": "渡劫初期→道祖及大道终极层次",
+      "summary": "终极之门、五源归真、纪元终末、大道之争、诸天共道、万道重构、道祖之路、终极抉择、大道终章、星海归源",
+      "status": "ARCHIVE_PLAN",
+      "evidence_status": "D-DESIGNED_OR_CONTEXT_RESTORED",
+      "note": "卷级规划可迁移；不可视为已完成逐章正文或原始逐章大纲。"
+    }
+  ],
+  "characters": [
+    {
+      "character_id": "SHX-CHAR-001",
+      "legacy_id": "CHAR-001",
+      "name": "林玄",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-002",
+      "legacy_id": "CHAR-002",
+      "name": "苏玄清",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-003",
+      "legacy_id": "CHAR-003",
+      "name": "顾长风",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-004",
+      "legacy_id": "CHAR-004",
+      "name": "沈月璃",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-005",
+      "legacy_id": "CHAR-005",
+      "name": "叶无尘",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-006",
+      "legacy_id": "CHAR-006",
+      "name": "玄阳老祖",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-007",
+      "legacy_id": "CHAR-007",
+      "name": "白璃",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-008",
+      "legacy_id": "CHAR-008",
+      "name": "敖苍",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-009",
+      "legacy_id": "CHAR-009",
+      "name": "凤九歌",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-010",
+      "legacy_id": "CHAR-010",
+      "name": "零",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-011",
+      "legacy_id": "CHAR-011",
+      "name": "韩厉",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-012",
+      "legacy_id": "CHAR-012",
+      "name": "慕容雪",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-013",
+      "legacy_id": "CHAR-013",
+      "name": "剑无涯",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-014",
+      "legacy_id": "CHAR-014",
+      "name": "韩墨",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-015",
+      "legacy_id": "CHAR-015",
+      "name": "白九幽",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-016",
+      "legacy_id": "CHAR-016",
+      "name": "玄初道君",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-017",
+      "legacy_id": "CHAR-017",
+      "name": "太阴仙子",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-018",
+      "legacy_id": "CHAR-018",
+      "name": "苍剑真人",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-019",
+      "legacy_id": "CHAR-019",
+      "name": "姬天曜",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-020",
+      "legacy_id": "CHAR-020",
+      "name": "月清寒",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-021",
+      "legacy_id": "CHAR-021",
+      "name": "赤霄",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-022",
+      "legacy_id": "CHAR-022",
+      "name": "顾九幽",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-023",
+      "legacy_id": "CHAR-023",
+      "name": "苏千璃",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-024",
+      "legacy_id": "CHAR-024",
+      "name": "敖天衡",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-025",
+      "legacy_id": "CHAR-025",
+      "name": "陆星河",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-026",
+      "legacy_id": "CHAR-026",
+      "name": "无相",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-027",
+      "legacy_id": "CHAR-027",
+      "name": "云曦",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-028",
+      "legacy_id": "CHAR-028",
+      "name": "玄烬",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-029",
+      "legacy_id": "CHAR-029",
+      "name": "星河鲸母",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-030",
+      "legacy_id": "CHAR-030",
+      "name": "零号守卫",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-031",
+      "legacy_id": "CHAR-031",
+      "name": "姬无极",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-032",
+      "legacy_id": "CHAR-032",
+      "name": "洛星澜",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-033",
+      "legacy_id": "CHAR-033",
+      "name": "顾天行",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-034",
+      "legacy_id": "CHAR-034",
+      "name": "道尘",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-035",
+      "legacy_id": "CHAR-035",
+      "name": "北辰战侯",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-036",
+      "legacy_id": "CHAR-036",
+      "name": "顾星衡",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-037",
+      "legacy_id": "CHAR-037",
+      "name": "司徒明镜",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-038",
+      "legacy_id": "CHAR-038",
+      "name": "叶青萝",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-039",
+      "legacy_id": "CHAR-039",
+      "name": "苍玄策",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-040",
+      "legacy_id": "CHAR-040",
+      "name": "玄无咎",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-041",
+      "legacy_id": "CHAR-041",
+      "name": "墨观星",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-042",
+      "legacy_id": "CHAR-042",
+      "name": "祁无涯",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-043",
+      "legacy_id": "CHAR-043",
+      "name": "北辰玄武",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-044",
+      "legacy_id": "CHAR-044",
+      "name": "姬长夜",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-045",
+      "legacy_id": "CHAR-045",
+      "name": "苏明月",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-046",
+      "legacy_id": "CHAR-046",
+      "name": "陆青崖",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-047",
+      "legacy_id": "CHAR-047",
+      "name": "玄铁心",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-048",
+      "legacy_id": "CHAR-048",
+      "name": "司徒问道",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-049",
+      "legacy_id": "CHAR-049",
+      "name": "慕容天策",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-050",
+      "legacy_id": "CHAR-050",
+      "name": "韩九渊",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-051",
+      "legacy_id": "CHAR-051",
+      "name": "白星河",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-052",
+      "legacy_id": "CHAR-052",
+      "name": "叶归尘",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-053",
+      "legacy_id": "CHAR-053",
+      "name": "云天衡",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-054",
+      "legacy_id": "CHAR-054",
+      "name": "慕容玄策",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-055",
+      "legacy_id": "CHAR-055",
+      "name": "姜太虚",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-056",
+      "legacy_id": "CHAR-056",
+      "name": "洛神音",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-057",
+      "legacy_id": "CHAR-057",
+      "name": "白玉京",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-058",
+      "legacy_id": "CHAR-058",
+      "name": "龙九霄",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-059",
+      "legacy_id": "CHAR-059",
+      "name": "玄天机",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-060",
+      "legacy_id": "CHAR-060",
+      "name": "苏星河",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-061",
+      "legacy_id": "CHAR-061",
+      "name": "纪无年",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-062",
+      "legacy_id": "CHAR-062",
+      "name": "无相尊者",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-063",
+      "legacy_id": "CHAR-063",
+      "name": "玄月",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-064",
+      "legacy_id": "CHAR-064",
+      "name": "苍玄",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-065",
+      "legacy_id": "CHAR-065",
+      "name": "帝玄宸",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-066",
+      "legacy_id": "CHAR-066",
+      "name": "太虚神尊",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-067",
+      "legacy_id": "CHAR-067",
+      "name": "叶天律",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-068",
+      "legacy_id": "CHAR-068",
+      "name": "姬无双",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-069",
+      "legacy_id": "CHAR-069",
+      "name": "洛无尘",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-070",
+      "legacy_id": "CHAR-070",
+      "name": "白玄音",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-071",
+      "legacy_id": "CHAR-071",
+      "name": "顾玄策",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-072",
+      "legacy_id": "CHAR-072",
+      "name": "司空镇岳",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-073",
+      "legacy_id": "CHAR-073",
+      "name": "苏万界",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-074",
+      "legacy_id": "CHAR-074",
+      "name": "玄天鉴",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-075",
+      "legacy_id": "CHAR-075",
+      "name": "纪长生",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-076",
+      "legacy_id": "CHAR-076",
+      "name": "无面君",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-077",
+      "legacy_id": "CHAR-077",
+      "name": "姬星澜",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-078",
+      "legacy_id": "CHAR-078",
+      "name": "道玄机",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-079",
+      "legacy_id": "CHAR-079",
+      "name": "木青玄",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-080",
+      "legacy_id": "CHAR-080",
+      "name": "零一",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-081",
+      "legacy_id": "CHAR-081",
+      "name": "苍九霄",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-082",
+      "legacy_id": "CHAR-082",
+      "name": "空明子",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-083",
+      "legacy_id": "CHAR-083",
+      "name": "纪无涯",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-084",
+      "legacy_id": "CHAR-084",
+      "name": "苏千星",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-085",
+      "legacy_id": "CHAR-085",
+      "name": "玄机械",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-086",
+      "legacy_id": "CHAR-086",
+      "name": "无相离",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-087",
+      "legacy_id": "CHAR-087",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-088",
+      "legacy_id": "CHAR-088",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-089",
+      "legacy_id": "CHAR-089",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-090",
+      "legacy_id": "CHAR-090",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-091",
+      "legacy_id": "CHAR-091",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-092",
+      "legacy_id": "CHAR-092",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-093",
+      "legacy_id": "CHAR-093",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-094",
+      "legacy_id": "CHAR-094",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-095",
+      "legacy_id": "CHAR-095",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-096",
+      "legacy_id": "CHAR-096",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-097",
+      "legacy_id": "CHAR-097",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-098",
+      "legacy_id": "CHAR-098",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-099",
+      "legacy_id": "CHAR-099",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-100",
+      "legacy_id": "CHAR-100",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-101",
+      "legacy_id": "CHAR-101",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-102",
+      "legacy_id": "CHAR-102",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-103",
+      "legacy_id": "CHAR-103",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-104",
+      "legacy_id": "CHAR-104",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-105",
+      "legacy_id": "CHAR-105",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-106",
+      "legacy_id": "CHAR-106",
+      "name": null,
+      "record_status": "PENDING_SOURCE_RECOVERY",
+      "evidence_status": "P-PENDING",
+      "note": "原始姓名待核验，不得擅自补造。"
+    },
+    {
+      "character_id": "SHX-CHAR-107",
+      "legacy_id": "CHAR-107",
+      "name": "玄观海",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-108",
+      "legacy_id": "CHAR-108",
+      "name": "沈星遥",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-109",
+      "legacy_id": "CHAR-109",
+      "name": "顾问天",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-110",
+      "legacy_id": "CHAR-110",
+      "name": "洛无界",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-111",
+      "legacy_id": "CHAR-111",
+      "name": "叶归鸿",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-112",
+      "legacy_id": "CHAR-112",
+      "name": "白初尘",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-113",
+      "legacy_id": "CHAR-113",
+      "name": "太初观星",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-114",
+      "legacy_id": "CHAR-114",
+      "name": "混沌行者",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-115",
+      "legacy_id": "CHAR-115",
+      "name": "纪星眠",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-116",
+      "legacy_id": "CHAR-116",
+      "name": "无相天衡",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-117",
+      "legacy_id": "CHAR-117",
+      "name": "混沌玄君",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-118",
+      "legacy_id": "CHAR-118",
+      "name": "太初云汐",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-119",
+      "legacy_id": "CHAR-119",
+      "name": "宇无涯",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-120",
+      "legacy_id": "CHAR-120",
+      "name": "星寂",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-121",
+      "legacy_id": "CHAR-121",
+      "name": "道初生",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-122",
+      "legacy_id": "CHAR-122",
+      "name": "玄沧海",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-123",
+      "legacy_id": "CHAR-123",
+      "name": "灵无极",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-124",
+      "legacy_id": "CHAR-124",
+      "name": "纪太虚",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-125",
+      "legacy_id": "CHAR-125",
+      "name": "太初无名",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-126",
+      "legacy_id": "CHAR-126",
+      "name": "无相界主",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-127",
+      "legacy_id": "CHAR-127",
+      "name": "太初溯源者",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-128",
+      "legacy_id": "CHAR-128",
+      "name": "元始天衡",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-129",
+      "legacy_id": "CHAR-129",
+      "name": "时空初祖",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-130",
+      "legacy_id": "CHAR-130",
+      "name": "万道归一",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-131",
+      "legacy_id": "CHAR-131",
+      "name": "生命原灵",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-132",
+      "legacy_id": "CHAR-132",
+      "name": "归寂之主",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-133",
+      "legacy_id": "CHAR-133",
+      "name": "玄初溯星",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-134",
+      "legacy_id": "CHAR-134",
+      "name": "纪元无书",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-135",
+      "legacy_id": "CHAR-135",
+      "name": "混沌听潮",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    },
+    {
+      "character_id": "SHX-CHAR-136",
+      "legacy_id": "CHAR-136",
+      "name": "无始观测者",
+      "record_status": "KNOWN_NAME",
+      "evidence_status": "C-PARTIAL_OR_CONTEXT_RESTORED",
+      "note": "仅恢复姓名；详细传记、关系、境界、时间线需逐项补齐。"
+    }
+  ],
+  "locations": [
+    {
+      "location_id": "SHX-LOC-000001",
+      "name": "玄初星",
+      "space_layer": "U02",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000002",
+      "name": "青云宗",
+      "space_layer": "U02",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000003",
+      "name": "玄初道庭遗址",
+      "space_layer": "U02",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000004",
+      "name": "九曜星域",
+      "space_layer": "U03/U04待核",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000005",
+      "name": "天阳系统",
+      "space_layer": "U03",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000006",
+      "name": "太阴系统",
+      "space_layer": "U03",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000007",
+      "name": "青木系统",
+      "space_layer": "U03",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000008",
+      "name": "赤炎系统",
+      "space_layer": "U03",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000009",
+      "name": "玄海系统",
+      "space_layer": "U03",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000010",
+      "name": "紫雷系统",
+      "space_layer": "U03",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000011",
+      "name": "金阙系统",
+      "space_layer": "U03",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000012",
+      "name": "幽冥系统",
+      "space_layer": "U03",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000013",
+      "name": "归墟系统",
+      "space_layer": "U03",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000014",
+      "name": "九曜星簇",
+      "space_layer": "U04",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000015",
+      "name": "葬星云海",
+      "space_layer": "U05",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000016",
+      "name": "银河仙庭",
+      "space_layer": "U06",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000017",
+      "name": "万界道盟",
+      "space_layer": "U07",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000018",
+      "name": "诸天神庭",
+      "space_layer": "U08",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000019",
+      "name": "超星天域",
+      "space_layer": "U09",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000020",
+      "name": "诸天长垣",
+      "space_layer": "U10",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000021",
+      "name": "宇宙边界探索区",
+      "space_layer": "U11相关",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000022",
+      "name": "混沌海",
+      "space_layer": "特殊空间",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    },
+    {
+      "location_id": "SHX-LOC-000023",
+      "name": "太初遗迹带",
+      "space_layer": "特殊空间",
+      "coordinates": null,
+      "evidence_status": "P-PENDING_OR_PARTIAL",
+      "coordinate_status": "P-PENDING"
+    }
+  ],
+  "factions": [
+    {
+      "faction_id": "SHX-FACTION-001",
+      "legacy_id": "FACTION-001",
+      "name": "玄初道庭",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-035",
+      "legacy_id": "FACTION-035",
+      "name": "万界道盟",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-036",
+      "legacy_id": "FACTION-036",
+      "name": "苍龙古庭",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-037",
+      "legacy_id": "FACTION-037",
+      "name": "万界星海商盟",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-038",
+      "legacy_id": "FACTION-038",
+      "name": "北辰镇界军府",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-039",
+      "legacy_id": "FACTION-039",
+      "name": "万界文明观察院",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-040",
+      "legacy_id": "FACTION-040",
+      "name": null,
+      "status": "PENDING_OR_PARTIAL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-041",
+      "legacy_id": "FACTION-041",
+      "name": "诸天神庭",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-047",
+      "legacy_id": "FACTION-047",
+      "name": "纪元守墓人",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-048",
+      "legacy_id": "FACTION-048",
+      "name": "天枢星盟",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-049",
+      "legacy_id": "FACTION-049",
+      "name": "万道古庭",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-050",
+      "legacy_id": "FACTION-050",
+      "name": "世界树守望者",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-051",
+      "legacy_id": "FACTION-051",
+      "name": "机械遗民议会",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-052",
+      "legacy_id": "FACTION-052",
+      "name": "苍龙祖庭",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-053",
+      "legacy_id": "FACTION-053",
+      "name": "纪元观测网络",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    },
+    {
+      "faction_id": "SHX-FACTION-054",
+      "legacy_id": "FACTION-054",
+      "name": "永寂自治联盟",
+      "status": "KNOWN_LABEL",
+      "evidence_status": "P-PENDING_OR_PARTIAL"
+    }
+  ],
+  "registries": {
+    "cultivation_realms": [
+      "炼气",
+      "筑基",
+      "金丹",
+      "元婴",
+      "化神",
+      "炼虚",
+      "合体",
+      "大乘",
+      "渡劫",
+      "真仙",
+      "金仙",
+      "太乙金仙",
+      "大罗金仙",
+      "道祖"
+    ],
+    "ultimate_concepts": [
+      "纪元主宰",
+      "宇宙本源",
+      "大道之主",
+      "不可名状"
+    ],
+    "cosmic_structures": [
+      "宇宙网",
+      "世界树根系",
+      "诸天长垣",
+      "混沌海",
+      "时空断层",
+      "失落星网"
+    ],
+    "life_types": [
+      "人族",
+      "龙裔",
+      "凤凰相关血脉（候选）",
+      "机械生命",
+      "星兽",
+      "能量生命",
+      "混沌生命",
+      "原初生命",
+      "特殊生命",
+      "未知生命"
+    ],
+    "social_rights": [
+      "生命权",
+      "自主权",
+      "意识权",
+      "身体权",
+      "身份权",
+      "迁徙权",
+      "发展权",
+      "文化权"
+    ],
+    "resource_categories": [
+      "RES01—RES12"
+    ],
+    "energy_categories": [
+      "ENR01—ENR12"
+    ],
+    "technology_domains": [
+      "TEC01—TEC16"
+    ],
+    "civilization_levels": [
+      "CV01—CV10"
+    ],
+    "formation_layers": [
+      "阵基",
+      "阵纹",
+      "阵眼",
+      "能源核心",
+      "连接节点",
+      "控制中枢"
+    ],
+    "star_gate_levels": [
+      "G-S1",
+      "G-S2",
+      "G-S3",
+      "G-S4",
+      "G-S5",
+      "G-S6"
+    ],
+    "starship_models": [
+      "SH01—SH10"
+    ],
+    "distance_bands": [
+      "D01—D10"
+    ],
+    "qa_groups": [
+      "QA-STORY-001—100",
+      "QA-CHAR-001—040",
+      "QA-SOC-001—040",
+      "QA-SPACE-001—050"
+    ]
+  },
+  "space_layers": [
+    {
+      "id": "U01",
+      "name": "尘微境",
+      "description": "微观结构与灵尘"
+    },
+    {
+      "id": "U02",
+      "name": "星壤境",
+      "description": "行星与卫星"
+    },
+    {
+      "id": "U03",
+      "name": "星宫境",
+      "description": "恒星系统"
+    },
+    {
+      "id": "U04",
+      "name": "星簇境",
+      "description": "星团与文明集群"
+    },
+    {
+      "id": "U05",
+      "name": "道云境",
+      "description": "星云与空间异常"
+    },
+    {
+      "id": "U06",
+      "name": "星河境",
+      "description": "星系与星河文明"
+    },
+    {
+      "id": "U07",
+      "name": "万界境",
+      "description": "多星系文明体系"
+    },
+    {
+      "id": "U08",
+      "name": "神庭境",
+      "description": "大型星系团与神庭文明"
+    },
+    {
+      "id": "U09",
+      "name": "超星天域",
+      "description": "超星系团及大型宇宙结构"
+    },
+    {
+      "id": "U10",
+      "name": "诸天长垣",
+      "description": "宇宙防线与封印结构"
+    },
+    {
+      "id": "U11",
+      "name": "现世诸天",
+      "description": "可观测宇宙与探索边界"
+    }
+  ],
+  "known_rules": {
+    "travel_energy": "E_total=E_start+E_maintain+E_transfer+E_stabilize",
+    "starship_mass": "M_total=M_crew+M_cargo+M_equipment+M_reserve",
+    "ordinary_travel_time": "T_travel=D/V_cruise+T_stop+T_navigation+T_hazard",
+    "gate_travel_time": "T_gate=T_prepare+T_activate+T_transfer+T_verify",
+    "safe_extraction": "Q_safe=min(Q_technical,Q_ecological,Q_legal)",
+    "energy_conversion": "E_usable=E_collected×η_capture×η_conversion×η_storage",
+    "spiritual_vein_balance": "R_(t+1)=R_t+G_t-C_t-D_t"
+  },
+  "important_constraints": [
+    "世界树根系只连接部分特殊空间节点，不连接所有宇宙",
+    "宇宙网与失落星网必须区分",
+    "真实物理引擎与幻想规则引擎独立，耦合规则必须显式配置",
+    "记忆复制不等于意识转移，也不等于复活",
+    "文明等级与修炼境界独立",
+    "资源等级、矿物等级、科技成熟度独立",
+    "银河仙庭与诸天神庭关系待核验",
+    "苍龙古庭与苍龙祖庭关系待核验",
+    "CHAR-087—106原始姓名待恢复",
+    "前七纪元历史、详细星图、星门星舟参数待核验",
+    "SQL设计尚未部署；原始逐章大纲和正文并未完整恢复"
+  ]
+}

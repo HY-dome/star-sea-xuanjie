@@ -1,0 +1,299 @@
+import unittest
+import tempfile
+from pathlib import Path
+
+try:
+    from fastapi.testclient import TestClient
+    from main import app
+    CLIENT_AVAILABLE = True
+except Exception:
+    CLIENT_AVAILABLE = False
+
+@unittest.skipUnless(CLIENT_AVAILABLE, "FastAPI 测试依赖不可用")
+class ContentApiTests(unittest.TestCase):
+    def setUp(self):
+        import main
+        self.temp_dir = tempfile.TemporaryDirectory()
+        main.content_store = main.ContentStore(Path(self.temp_dir.name) / "api-test.sqlite3")
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        self.client.close()
+        self.temp_dir.cleanup()
+
+    def test_inspect_does_not_write_canon(self):
+        response = self.client.post("/api/v1/content/inspect", json={
+            "filename": "卷一.md", "content": "玄初少年"
+        })
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertFalse(body["canon_write_allowed"])
+        self.assertEqual(body["lifecycle_status"], "REVIEW")
+        self.assertEqual(len(body["sha256"]), 64)
+
+    def test_invalid_evidence_rejected(self):
+        response = self.client.post("/api/v1/content/inspect", json={
+            "filename": "资料.md", "content": "文本", "evidence_status": "AUTO_CANON"
+        })
+        self.assertEqual(response.status_code, 422)
+
+    def test_ingest_and_review_endpoints(self):
+        response = self.client.post("/api/v1/content/ingest", json={
+            "filename": "接口测试.md", "content": "资料原文", "source_reference": "自动化测试样本"
+        })
+        self.assertEqual(response.status_code, 200)
+        record_id = response.json()["id"]
+        self.assertFalse(response.json()["canon_write_allowed"])
+        detail = self.client.get(f"/api/v1/content/records/{record_id}")
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()["content"], "资料原文")
+        reviewed = self.client.post(f"/api/v1/content/records/{record_id}/review", json={
+            "action": "MARK_STRUCTURED", "note": "接口审核测试"
+        })
+        self.assertEqual(reviewed.status_code, 200)
+        self.assertEqual(reviewed.json()["lifecycle_status"], "STRUCTURED")
+
+    def test_batch_ingest_endpoint(self):
+        response = self.client.post("/api/v1/content/ingest-batch", json={"items": [
+            {"filename": "批次甲.md", "content": "同一内容"},
+            {"filename": "批次乙.md", "content": "同一内容"},
+        ]})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["atomic"])
+        self.assertEqual(response.json()["items"][1]["lifecycle_status"], "DUPLICATE")
+        self.assertFalse(response.json()["canon_write_allowed"])
+
+    def test_canon_write_action_is_rejected(self):
+        response = self.client.post("/api/v1/content/ingest", json={
+            "filename": "保护测试.md", "content": "不得自动入正式档案"
+        })
+        record_id = response.json()["id"]
+        rejected = self.client.post(f"/api/v1/content/records/{record_id}/review", json={
+            "action": "WRITE_CANON"
+        })
+        self.assertEqual(rejected.status_code, 422)
+
+    def test_world_entity_source_api(self):
+        record = self.client.post("/api/v1/content/ingest", json={
+            "filename": "角色来源.md", "content": "林玄出身于星海"
+        }).json()
+        entity_response = self.client.post("/api/v1/world/entities", json={
+            "entity_type": "CHARACTER", "name": "林玄", "description": "主角"
+        })
+        self.assertEqual(entity_response.status_code, 200)
+        entity = entity_response.json()
+        linked = self.client.post(f"/api/v1/world/entities/{entity['id']}/sources", json={
+            "record_id": record["id"], "relation": "SUPPORTS", "note": "人物来源证据"
+        })
+        self.assertEqual(linked.status_code, 200)
+        detail = self.client.get(f"/api/v1/world/entities/{entity['id']}")
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()["sources"][0]["filename"], "角色来源.md")
+        self.assertFalse(detail.json()["canon_write_allowed"])
+
+    def test_entity_source_link_is_idempotent_and_missing_record_rejected(self):
+        entity = self.client.post("/api/v1/world/entities", json={
+            "entity_type": "LOCATION", "name": "星海边境"
+        }).json()
+        record = self.client.post("/api/v1/content/ingest", json={
+            "filename": "边境资料.md", "content": "星海边境位于诸天长垣之外"
+        }).json()
+        path = f"/api/v1/world/entities/{entity['id']}/sources"
+        payload = {"record_id": record["id"], "relation": "SUPPORTS", "note": "来源核验"}
+        self.assertEqual(self.client.post(path, json=payload).status_code, 200)
+        self.assertEqual(self.client.post(path, json=payload).status_code, 200)
+        detail = self.client.get(f"/api/v1/world/entities/{entity['id']}").json()
+        self.assertEqual(len(detail["sources"]), 1)
+        missing = self.client.post(path, json={"record_id": "missing-record", "relation": "SUPPORTS"})
+        self.assertEqual(missing.status_code, 404)
+
+    def test_world_entity_rejects_invalid_type(self):
+        response = self.client.post("/api/v1/world/entities", json={
+            "entity_type": "UNKNOWN", "name": "未知对象"
+        })
+        self.assertEqual(response.status_code, 422)
+
+    def test_content_search_and_stats_endpoints(self):
+        self.client.post("/api/v1/content/ingest", json={
+            "filename": "星海人物设定.md", "content": "人物资料", "source_reference": "第十五卷资料"
+        })
+        found = self.client.get("/api/v1/content/records", params={"keyword": "人物设定"})
+        self.assertEqual(found.status_code, 200)
+        self.assertEqual(len(found.json()["items"]), 1)
+        stats = self.client.get("/api/v1/content/stats")
+        self.assertEqual(stats.status_code, 200)
+        self.assertEqual(stats.json()["records_total"], 1)
+        self.assertFalse(stats.json()["canon_write_allowed"])
+
+    def test_entity_relations_api(self):
+        a = self.client.post("/api/v1/world/entities", json={"entity_type":"CHARACTER", "name":"林玄"}).json()
+        b = self.client.post("/api/v1/world/entities", json={"entity_type":"FACTION", "name":"星海宗"}).json()
+        response = self.client.post(f"/api/v1/world/entities/{a['id']}/relations", json={
+            "target_entity_id": b["id"], "relation": "MEMBER_OF", "note": "人物与宗门关系"
+        })
+        self.assertEqual(response.status_code, 200)
+        listed = self.client.get(f"/api/v1/world/entities/{a['id']}/relations")
+        self.assertEqual(len(listed.json()["items"]), 1)
+        self.assertFalse(listed.json()["canon_write_allowed"])
+
+    def test_world_graph_api(self):
+        a = self.client.post("/api/v1/world/entities", json={"entity_type":"CHARACTER", "name":"林玄"}).json()
+        b = self.client.post("/api/v1/world/entities", json={"entity_type":"FACTION", "name":"星海宗"}).json()
+        self.client.post(f"/api/v1/world/entities/{a['id']}/relations", json={
+            "target_entity_id": b["id"], "relation": "MEMBER_OF"
+        })
+        graph = self.client.get("/api/v1/world/graph")
+        self.assertEqual(graph.status_code, 200)
+        self.assertEqual(graph.json()["node_count"], 2)
+        self.assertEqual(graph.json()["edge_count"], 1)
+        self.assertFalse(graph.json()["canon_write_allowed"])
+
+    def test_event_timeline_api(self):
+        event = self.client.post("/api/v1/world/entities", json={"entity_type":"EVENT", "name":"诸天之战"}).json()
+        place = self.client.post("/api/v1/world/entities", json={"entity_type":"LOCATION", "name":"诸天长垣"}).json()
+        saved = self.client.put(f"/api/v1/world/events/{event['id']}/timeline", json={
+            "event_date":"第九纪元", "date_precision":"ERA", "location_entity_id":place["id"]
+        })
+        self.assertEqual(saved.status_code, 200)
+        timeline = self.client.get("/api/v1/world/events/timeline")
+        self.assertEqual(timeline.status_code, 200)
+        self.assertEqual(timeline.json()["items"][0]["location_name"], "诸天长垣")
+
+    def test_world_era_registry_and_sorted_timeline_api(self):
+        era2 = self.client.post("/api/v1/world/time/eras", json={
+            "era_code": "ERA_2", "era_name": "第二纪元", "order_index": 2
+        })
+        era1 = self.client.post("/api/v1/world/time/eras", json={
+            "era_code": "ERA_1", "era_name": "第一纪元", "order_index": 1
+        })
+        self.assertEqual(era1.status_code, 200)
+        self.assertEqual(era2.status_code, 200)
+        event2 = self.client.post("/api/v1/world/entities", json={"entity_type":"EVENT", "name":"后期事件"}).json()
+        event1 = self.client.post("/api/v1/world/entities", json={"entity_type":"EVENT", "name":"早期事件"}).json()
+        saved2 = self.client.put(f"/api/v1/world/events/{event2['id']}/timeline", json={
+            "event_date":"第二纪元第3年", "date_precision":"YEAR", "era_code":"ERA_2", "year_in_era":3
+        })
+        saved1 = self.client.put(f"/api/v1/world/events/{event1['id']}/timeline", json={
+            "event_date":"第一纪元第80年", "date_precision":"YEAR", "era_code":"ERA_1", "year_in_era":80
+        })
+        self.assertEqual(saved1.status_code, 200)
+        timeline = self.client.get("/api/v1/world/events/timeline").json()["items"]
+        self.assertEqual([item["name"] for item in timeline], ["早期事件", "后期事件"])
+
+    def test_world_era_duplicate_order_rejected(self):
+        payload = {"era_code":"ERA_A", "era_name":"甲纪元", "order_index":1}
+        self.assertEqual(self.client.post("/api/v1/world/time/eras", json=payload).status_code, 200)
+        duplicate = self.client.post("/api/v1/world/time/eras", json={
+            "era_code":"ERA_B", "era_name":"乙纪元", "order_index":1
+        })
+        self.assertEqual(duplicate.status_code, 422)
+
+    def test_event_participant_api(self):
+        event = self.client.post("/api/v1/world/entities", json={"entity_type":"EVENT", "name":"星海初战"}).json()
+        character = self.client.post("/api/v1/world/entities", json={"entity_type":"CHARACTER", "name":"林玄"}).json()
+        added = self.client.post(f"/api/v1/world/events/{event['id']}/participants", json={
+            "participant_entity_id": character["id"], "role": "主导者", "note": "事件发起者"
+        })
+        self.assertEqual(added.status_code, 200)
+        self.assertFalse(added.json()["canon_write_allowed"])
+        listed = self.client.get(f"/api/v1/world/events/{event['id']}/participants")
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(listed.json()["items"][0]["participant_name"], "林玄")
+
+    def test_event_participant_rejects_invalid_role(self):
+        event = self.client.post("/api/v1/world/entities", json={"entity_type":"EVENT", "name":"测试战役"}).json()
+        character = self.client.post("/api/v1/world/entities", json={"entity_type":"CHARACTER", "name":"测试人物"}).json()
+        response = self.client.post(f"/api/v1/world/events/{event['id']}/participants", json={
+            "participant_entity_id": character["id"], "role": "随便写"
+        })
+        self.assertEqual(response.status_code, 422)
+
+    def test_character_specific_relationship_requires_characters(self):
+        character = self.client.post("/api/v1/world/entities", json={"entity_type":"CHARACTER", "name":"甲"}).json()
+        faction = self.client.post("/api/v1/world/entities", json={"entity_type":"FACTION", "name":"乙宗"}).json()
+        response = self.client.post(f"/api/v1/world/entities/{character['id']}/relations", json={
+            "target_entity_id": faction["id"], "relation": "MASTER_OF"
+        })
+        self.assertEqual(response.status_code, 422)
+
+    def test_manifest_endpoint(self):
+        response = self.client.get("/api/v1/content/manifest-check")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["passed"])
+
+    def test_character_cultivation_and_affiliation_apis(self):
+        character = self.client.post("/api/v1/world/entities", json={"entity_type":"CHARACTER", "name":"接口人物"}).json()
+        faction = self.client.post("/api/v1/world/entities", json={"entity_type":"FACTION", "name":"接口宗门"}).json()
+        cultivation = self.client.post(f"/api/v1/world/characters/{character['id']}/cultivation", json={
+            "realm":"化神", "substage":"中期", "detail":"稳定境界"
+        })
+        self.assertEqual(cultivation.status_code, 200)
+        self.assertFalse(cultivation.json()["canon_write_allowed"])
+        self.assertEqual(len(self.client.get(f"/api/v1/world/characters/{character['id']}/cultivation").json()["items"]), 1)
+        affiliation = self.client.post(f"/api/v1/world/characters/{character['id']}/affiliations", json={
+            "organization_entity_id":faction["id"], "role":"弟子"
+        })
+        self.assertEqual(affiliation.status_code, 200)
+        self.assertEqual(len(self.client.get(f"/api/v1/world/characters/{character['id']}/affiliations").json()["items"]), 1)
+
+    def test_character_cultivation_api_rejects_unapproved_realm(self):
+        character = self.client.post("/api/v1/world/entities", json={"entity_type":"CHARACTER", "name":"非法境界测试"}).json()
+        response = self.client.post(f"/api/v1/world/characters/{character['id']}/cultivation", json={"realm":"纪元主宰"})
+        self.assertEqual(response.status_code, 422)
+
+
+    def test_character_biography_timeline_combines_records(self):
+        character = self.client.post("/api/v1/world/entities", json={"entity_type":"CHARACTER", "name":"生平汇总人物"}).json()
+        faction = self.client.post("/api/v1/world/entities", json={"entity_type":"FACTION", "name":"生平汇总宗门"}).json()
+        event = self.client.post("/api/v1/world/entities", json={"entity_type":"EVENT", "name":"星海试炼"}).json()
+        self.client.post("/api/v1/world/time/eras", json={"era_code":"BIO1", "era_name":"生平测试纪元", "order_index":1})
+        self.client.post(f"/api/v1/world/characters/{character['id']}/cultivation", json={"realm":"筑基", "substage":"初期", "era_code":"BIO1", "year_in_era":2})
+        self.client.post(f"/api/v1/world/characters/{character['id']}/affiliations", json={"organization_entity_id":faction['id'], "role":"弟子", "start_era_code":"BIO1", "start_year":1})
+        self.client.post(f"/api/v1/world/events/{event['id']}/participants", json={"participant_entity_id":character['id'], "role":"参与者"})
+        self.client.put(f"/api/v1/world/events/{event['id']}/timeline", json={"event_date":"生平测试纪元第3年", "date_precision":"YEAR", "era_code":"BIO1", "year_in_era":3})
+        response = self.client.get(f"/api/v1/world/characters/{character['id']}/biography")
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertFalse(body['canon_write_allowed'])
+        self.assertEqual(body['count'], 3)
+        self.assertEqual([item['kind'] for item in body['items']], ['AFFILIATION', 'CULTIVATION', 'EVENT'])
+
+    def test_character_biography_rejects_non_character(self):
+        faction = self.client.post("/api/v1/world/entities", json={"entity_type":"FACTION", "name":"非人物生平查询"}).json()
+        response = self.client.get(f"/api/v1/world/characters/{faction['id']}/biography")
+        self.assertEqual(response.status_code, 404)
+
+
+    def test_faction_evolution_relations_accept_valid_direction(self):
+        old = self.client.post("/api/v1/world/entities", json={"entity_type":"FACTION", "name":"旧星海宗"}).json()
+        new = self.client.post("/api/v1/world/entities", json={"entity_type":"FACTION", "name":"新星海宗"}).json()
+        response = self.client.post(f"/api/v1/world/entities/{new['id']}/relations", json={
+            "target_entity_id": old["id"], "relation":"INHERITS_FROM", "note":"承接旧宗传承"
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["relation"], "INHERITS_FROM")
+        self.assertFalse(response.json()["canon_write_allowed"])
+
+    def test_faction_evolution_rejects_character_endpoint(self):
+        faction = self.client.post("/api/v1/world/entities", json={"entity_type":"FACTION", "name":"沿革宗门"}).json()
+        character = self.client.post("/api/v1/world/entities", json={"entity_type":"CHARACTER", "name":"沿革人物"}).json()
+        response = self.client.post(f"/api/v1/world/entities/{faction['id']}/relations", json={
+            "target_entity_id": character["id"], "relation":"SPLIT_FROM"
+        })
+        self.assertEqual(response.status_code, 422)
+
+    def test_founded_by_requires_faction_to_character_direction(self):
+        faction = self.client.post("/api/v1/world/entities", json={"entity_type":"FACTION", "name":"创立宗门"}).json()
+        character = self.client.post("/api/v1/world/entities", json={"entity_type":"CHARACTER", "name":"开山祖师"}).json()
+        valid = self.client.post(f"/api/v1/world/entities/{faction['id']}/relations", json={
+            "target_entity_id": character["id"], "relation":"FOUNDED_BY"
+        })
+        invalid = self.client.post(f"/api/v1/world/entities/{character['id']}/relations", json={
+            "target_entity_id": faction["id"], "relation":"FOUNDED_BY"
+        })
+        self.assertEqual(valid.status_code, 200)
+        self.assertEqual(invalid.status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()

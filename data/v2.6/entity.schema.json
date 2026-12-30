@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Star Sea Xuanjie V2.6 Migration Entity",
+  "type": "object",
+  "required": [
+    "id",
+    "entity_type",
+    "name",
+    "evidence_status",
+    "version"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "entity_type": {
+      "type": "string"
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "evidence_status": {
+      "enum": [
+        "O-VERIFIED",
+        "O-PARTIAL",
+        "R-RESTORED",
+        "C-CONFIRMED",
+        "D-DESIGNED",
+        "P-PENDING",
+        "X-CONFLICT",
+        "RETIRED",
+        "DEMO"
+      ]
+    },
+    "source_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "confidence": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "attributes": {
+      "type": "object"
+    }
+  }
+}
