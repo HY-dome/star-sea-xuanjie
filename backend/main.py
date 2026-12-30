@@ -30,10 +30,9 @@ def _configured_role_tokens():
 def _resolve_token_role(supplied: str):
     configured = _configured_role_tokens()
     valid = [(role, token) for role, token in configured.items() if len(token) >= 32]
-    for role, token in valid:
-        if hmac.compare_digest(supplied, token):
-            return role
-    return None
+    matches = [role for role, token in valid if hmac.compare_digest(supplied, token)]
+    # 同一密钥不能同时代表多个角色；发生配置冲突时拒绝认证，避免权限意外提升。
+    return matches[0] if len(matches) == 1 else None
 
 
 def _role_can_write(role: str, method: str, path: str) -> bool:
