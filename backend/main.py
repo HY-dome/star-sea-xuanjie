@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from content_ingest import ContentStore, inspect_content, load_manifest, validate_manifest
 
-app = FastAPI(title="星海玄界服务接口", description="星海玄界数字宇宙应用后端服务", version="0.2.19")
+app = FastAPI(title="星海玄界服务接口", description="星海玄界数字宇宙应用后端服务", version="0.2.20")
 cors_origins = [origin.strip() for origin in os.getenv(
     "XUANJIE_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
 ).split(",") if origin.strip()]
@@ -18,35 +18,66 @@ app.add_middleware(CORSMiddleware, allow_origins=cors_origins,
                    allow_methods=["GET", "POST", "PUT", "OPTIONS"],
                    allow_headers=["Content-Type", "Authorization"])
 
+def _configured_role_tokens():
+    return {
+        "ADMIN": os.getenv("XUANJIE_ADMIN_TOKEN", ""),
+        "EDITOR": os.getenv("XUANJIE_EDITOR_TOKEN", ""),
+        "REVIEWER": os.getenv("XUANJIE_REVIEWER_TOKEN", ""),
+        "READ_ONLY": os.getenv("XUANJIE_READONLY_TOKEN", ""),
+    }
+
+
+def _resolve_token_role(supplied: str):
+    configured = _configured_role_tokens()
+    valid = [(role, token) for role, token in configured.items() if len(token) >= 32]
+    for role, token in valid:
+        if hmac.compare_digest(supplied, token):
+            return role
+    return None
+
+
+def _role_can_write(role: str, method: str, path: str) -> bool:
+    if role == "ADMIN":
+        return True
+    if role == "EDITOR":
+        return not (path.startswith("/api/admin/") or path == "/api/auth/verify" or
+                    (path.startswith("/api/v1/content/records/") and path.endswith("/review")))
+    if role == "REVIEWER":
+        return method == "POST" and path.startswith("/api/v1/content/records/") and path.endswith("/review")
+    return False
+
+
 @app.middleware("http")
 async def protect_api_writes(request, call_next):
-    """保护所有 API 写请求，并记录成功与拒绝的写入尝试。"""
+    """按角色保护 API 写入，并记录成功与拒绝的写入尝试。"""
     is_api_write = request.url.path.startswith("/api/") and request.method in {"POST", "PUT", "PATCH", "DELETE"}
     if not is_api_write:
         return await call_next(request)
 
     request_id = uuid.uuid4().hex
     actor = "ANONYMOUS"
-    expected = os.getenv("XUANJIE_ADMIN_TOKEN", "")
-    if len(expected) < 32:
-        response = JSONResponse(
-            status_code=503,
-            content={"detail": "服务端尚未配置有效的管理认证密钥，写入接口已安全关闭"},
-        )
+    configured = [token for token in _configured_role_tokens().values() if len(token) >= 32]
+    authorization = request.headers.get("Authorization", "")
+    scheme, _, supplied = authorization.partition(" ")
+    role = _resolve_token_role(supplied) if scheme.lower() == "bearer" and supplied else None
+
+    if not configured:
+        response = JSONResponse(status_code=503, content={"detail": "服务端尚未配置有效的角色认证密钥，写入接口已安全关闭"})
+    elif role is None:
+        response = JSONResponse(status_code=401, content={"detail": "需要有效的身份认证凭据"})
+    elif request.url.path == "/api/auth/verify":
+        actor = role
+        response = await call_next(request)
+    elif not _role_can_write(role, request.method, request.url.path):
+        actor = role
+        response = JSONResponse(status_code=403, content={"detail": "当前账户角色无权执行此操作"})
     else:
-        authorization = request.headers.get("Authorization", "")
-        scheme, _, supplied = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not supplied:
-            response = JSONResponse(status_code=401, content={"detail": "需要管理员身份认证"})
-        elif not hmac.compare_digest(supplied, expected):
-            response = JSONResponse(status_code=401, content={"detail": "管理员认证凭据无效"})
-        else:
-            actor = "ADMIN"
-            try:
-                response = await call_next(request)
-            except Exception:
-                _record_system_audit(actor, request.method, request.url.path, 500, request_id)
-                raise
+        actor = role
+        try:
+            response = await call_next(request)
+        except Exception:
+            _record_system_audit(actor, request.method, request.url.path, 500, request_id)
+            raise
 
     try:
         _record_system_audit(actor, request.method, request.url.path, response.status_code, request_id)
@@ -90,12 +121,14 @@ def _record_system_audit(actor: str, action: str, resource: str, status_code: in
 
 
 def _require_admin_token(authorization: str) -> None:
-    expected = os.getenv("XUANJIE_ADMIN_TOKEN", "")
-    if len(expected) < 32:
-        raise HTTPException(status_code=503, detail="服务端尚未配置有效的管理认证密钥")
+    configured = [token for token in _configured_role_tokens().values() if len(token) >= 32]
+    if not configured:
+        raise HTTPException(status_code=503, detail="服务端尚未配置有效的角色认证密钥")
     scheme, _, supplied = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not supplied or not hmac.compare_digest(supplied, expected):
+    if scheme.lower() != "bearer" or not supplied:
         raise HTTPException(status_code=401, detail="需要有效的管理员身份认证")
+    if _resolve_token_role(supplied) != "ADMIN":
+        raise HTTPException(status_code=403, detail="仅管理员可查看系统操作审计")
 
 
 @app.get("/api/admin/audit")
@@ -127,9 +160,13 @@ class SimulationConfig(BaseModel):
     paused: bool = False
 
 @app.post("/api/auth/verify")
-def verify_admin_authentication():
-    """验证当前请求已通过管理员 Bearer Token 中间件。"""
-    return {"authenticated": True, "role": "ADMIN"}
+def verify_admin_authentication(authorization: str = Header(default="", alias="Authorization")):
+    """验证角色凭据并返回最小角色信息。"""
+    scheme, _, supplied = authorization.partition(" ")
+    role = _resolve_token_role(supplied) if scheme.lower() == "bearer" and supplied else None
+    if role is None:
+        raise HTTPException(status_code=401, detail="身份认证失败")
+    return {"authenticated": True, "role": role}
 
 @app.get("/api/health")
 def health():
