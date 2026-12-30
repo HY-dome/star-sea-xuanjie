@@ -58,3 +58,63 @@ jobs:
 
       - name: TypeScript 与 Vite 构建
         run: npm run build
+
+  docker-smoke:
+    name: Docker 构建与 Compose 冒烟验收
+    runs-on: ubuntu-latest
+    env:
+      XUANJIE_ADMIN_TOKEN: ci-only-admin-token-0123456789abcdef0123456789abcdef
+      XUANJIE_EDITOR_TOKEN: ci-only-editor-token-0123456789abcdef0123456789abcdef
+      XUANJIE_REVIEWER_TOKEN: ci-only-reviewer-token-0123456789abcdef0123456789abcdef
+      XUANJIE_READONLY_TOKEN: ci-only-readonly-token-0123456789abcdef0123456789abcdef
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 检查 Compose 配置
+        run: docker compose config --quiet
+
+      - name: 构建并启动全部服务
+        run: docker compose up -d --build
+
+      - name: 检查前端、后端健康与反向代理
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/ >/dev/null && \
+               curl --fail --silent http://127.0.0.1:8080/api/health >/tmp/xuanjie-health.json; then
+              break
+            fi
+            if [ "$attempt" -eq 30 ]; then
+              docker compose ps
+              docker compose logs
+              exit 1
+            fi
+            sleep 2
+          done
+          python -c "import json; d=json.load(open('/tmp/xuanjie-health.json')); assert d['status']=='ok', d"
+          curl --fail --silent http://127.0.0.1:8080/api/v1/space/layers >/tmp/xuanjie-layers.json
+          python -c "import json; d=json.load(open('/tmp/xuanjie-layers.json')); assert len(d['items'])==11, d"
+
+      - name: 验证写入接口认证门禁
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload='{"filename":"ci-smoke.md","content":"CI 容器冒烟测试"}'
+          denied=$(curl --silent --output /tmp/xuanjie-denied.json --write-out "%{http_code}" \
+            -H "Content-Type: application/json" -d "$payload" \
+            http://127.0.0.1:8080/api/v1/content/inspect)
+          test "$denied" = "401"
+          accepted=$(curl --silent --output /tmp/xuanjie-accepted.json --write-out "%{http_code}" \
+            -H "Content-Type: application/json" \
+            -H "Authorization: Bearer $XUANJIE_ADMIN_TOKEN" -d "$payload" \
+            http://127.0.0.1:8080/api/v1/content/inspect)
+          test "$accepted" = "200"
+
+      - name: 输出容器状态并清理
+        if: always()
+        run: |
+          docker compose ps
+          docker compose logs --no-color || true
+          docker compose down
