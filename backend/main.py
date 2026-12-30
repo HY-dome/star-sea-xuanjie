@@ -127,14 +127,13 @@ def _record_system_audit(actor: str, action: str, resource: str, status_code: in
 
 
 def _require_admin_token(authorization: str) -> None:
-    configured = [token for token in _configured_role_tokens().values() if len(token) >= 32]
-    if not configured:
-        raise HTTPException(status_code=503, detail="服务端尚未配置有效的角色认证密钥")
     scheme, _, supplied = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not supplied:
+    account = auth_store.resolve_session(supplied) if scheme.lower() == "bearer" and supplied else None
+    role = account["role"] if account else (_resolve_token_role(supplied) if scheme.lower() == "bearer" else None)
+    if role is None:
         raise HTTPException(status_code=401, detail="需要有效的管理员身份认证")
-    if _resolve_token_role(supplied) != "ADMIN":
-        raise HTTPException(status_code=403, detail="仅管理员可查看系统操作审计")
+    if role != "ADMIN":
+        raise HTTPException(status_code=403, detail="仅管理员可执行此操作")
 
 
 @app.get("/api/admin/audit")
@@ -165,14 +164,92 @@ class SimulationConfig(BaseModel):
     time_scale: float = Field(default=1.0, gt=0, le=100000)
     paused: bool = False
 
+class AccountBootstrapRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=64)
+    password: str = Field(min_length=12, max_length=256)
+
+class AccountLoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=256)
+
+class AccountCreateRequest(AccountBootstrapRequest):
+    role: str = Field(default="READ_ONLY", pattern="^(ADMIN|EDITOR|REVIEWER|READ_ONLY)$")
+
+class AccountUpdateRequest(BaseModel):
+    role: str | None = Field(default=None, pattern="^(ADMIN|EDITOR|REVIEWER|READ_ONLY)$")
+    enabled: bool | None = None
+
+def _bearer_value(authorization: str) -> str:
+    scheme, _, supplied = authorization.partition(" ")
+    return supplied if scheme.lower() == "bearer" else ""
+
+@app.post("/api/auth/bootstrap")
+def bootstrap_first_admin(request: AccountBootstrapRequest):
+    try:
+        account = auth_store.create_initial_admin(request.username, request.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"created": True, "account": account, "next_step": "请使用新账户名和密码登录"}
+
+@app.post("/api/auth/login")
+def login_account(request: AccountLoginRequest):
+    try:
+        token, account, expires_at = auth_store.login(request.username, request.password)
+    except PermissionError as exc:
+        status = 429 if "过多" in str(exc) else 401
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    return {"authenticated": True, "access_token": token, "token_type": "bearer",
+            "expires_at": expires_at, "account": account}
+
+@app.get("/api/auth/me")
+def current_account(authorization: str = Header(default="", alias="Authorization")):
+    account = auth_store.resolve_session(_bearer_value(authorization))
+    if not account:
+        raise HTTPException(status_code=401, detail="登录会话无效或已过期")
+    return {"authenticated": True, "account": account, "expires_at": account["expires_at"]}
+
+@app.post("/api/auth/logout")
+def logout_account(authorization: str = Header(default="", alias="Authorization")):
+    if not auth_store.revoke_session(_bearer_value(authorization)):
+        raise HTTPException(status_code=401, detail="会话无效或已经退出")
+    return {"logged_out": True}
+
+@app.get("/api/admin/accounts")
+def list_accounts(authorization: str = Header(default="", alias="Authorization")):
+    _require_admin_token(authorization)
+    return {"items": auth_store.list_accounts(), "count": auth_store.count_accounts()}
+
+@app.post("/api/admin/accounts")
+def create_account(request: AccountCreateRequest, authorization: str = Header(default="", alias="Authorization")):
+    _require_admin_token(authorization)
+    try:
+        account = auth_store.create_account(request.username, request.password, request.role)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"created": True, "account": account}
+
+@app.patch("/api/admin/accounts/{account_id}")
+def update_account(account_id: str, request: AccountUpdateRequest,
+                   authorization: str = Header(default="", alias="Authorization")):
+    _require_admin_token(authorization)
+    try:
+        account = auth_store.update_account(account_id, request.role, request.enabled)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"updated": True, "account": account}
+
+
 @app.post("/api/auth/verify")
 def verify_admin_authentication(authorization: str = Header(default="", alias="Authorization")):
     """验证角色凭据并返回最小角色信息。"""
     scheme, _, supplied = authorization.partition(" ")
-    role = _resolve_token_role(supplied) if scheme.lower() == "bearer" and supplied else None
+    account = auth_store.resolve_session(supplied) if scheme.lower() == "bearer" and supplied else None
+    role = account["role"] if account else (_resolve_token_role(supplied) if scheme.lower() == "bearer" else None)
     if role is None:
         raise HTTPException(status_code=401, detail="身份认证失败")
-    return {"authenticated": True, "role": role}
+    return {"authenticated": True, "role": role, "account": account}
 
 @app.get("/api/health")
 def health():
