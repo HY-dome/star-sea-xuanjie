@@ -151,7 +151,7 @@ class ContentApiTests(unittest.TestCase):
         self.assertGreaterEqual(len(items), 2)
         self.assertEqual(items[0]["actor"], "ANONYMOUS")
         self.assertEqual(items[0]["status_code"], 401)
-        self.assertEqual(items[1]["actor"], "ADMIN")
+        self.assertEqual(items[1]["actor"], "LEGACY:ADMIN")
         self.assertEqual(items[1]["status_code"], 200)
         self.assertTrue(success.headers.get("X-Request-ID"))
 
