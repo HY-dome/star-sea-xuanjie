@@ -28,6 +28,13 @@ def _configured_role_tokens():
     }
 
 
+def _resolve_legacy_role(supplied: str):
+    # 首个独立管理员账户建立后，停用旧共享角色密钥，避免绕过账户身份与会话审计。
+    if auth_store.count_accounts() > 0:
+        return None
+    return _resolve_token_role(supplied)
+
+
 def _resolve_token_role(supplied: str):
     configured = _configured_role_tokens()
     valid = [(role, token) for role, token in configured.items() if len(token) >= 32]
@@ -60,7 +67,7 @@ async def protect_api_writes(request, call_next):
     authorization = request.headers.get("Authorization", "")
     scheme, _, supplied = authorization.partition(" ")
     account = auth_store.resolve_session(supplied) if scheme.lower() == "bearer" and supplied else None
-    legacy_role = _resolve_token_role(supplied) if scheme.lower() == "bearer" and supplied else None
+    legacy_role = _resolve_legacy_role(supplied) if scheme.lower() == "bearer" and supplied else None
     role = account["role"] if account else legacy_role
     actor = f"ACCOUNT:{account['id']}" if account else (f"LEGACY:{legacy_role}" if legacy_role else "ANONYMOUS")
     if request.url.path == "/api/auth/bootstrap":
@@ -129,7 +136,7 @@ def _record_system_audit(actor: str, action: str, resource: str, status_code: in
 def _require_admin_token(authorization: str) -> None:
     scheme, _, supplied = authorization.partition(" ")
     account = auth_store.resolve_session(supplied) if scheme.lower() == "bearer" and supplied else None
-    role = account["role"] if account else (_resolve_token_role(supplied) if scheme.lower() == "bearer" else None)
+    role = account["role"] if account else (_resolve_legacy_role(supplied) if scheme.lower() == "bearer" else None)
     if role is None:
         raise HTTPException(status_code=401, detail="需要有效的管理员身份认证")
     if role != "ADMIN":
