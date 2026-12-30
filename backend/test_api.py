@@ -29,7 +29,7 @@ class ContentApiTests(unittest.TestCase):
         self.previous_auth_store = main.auth_store
         main.content_store = main.ContentStore(Path(self.temp_dir.name) / "api-test.sqlite3")
         from account_auth import AccountAuthStore
-        main.auth_store = AccountAuthStore(Path(self.temp_dir.name) / "auth-test.sqlite3")
+        main.auth_store = AccountAuthStore(Path(self.temp_dir.name) / "api-test.sqlite3")
         self.client = TestClient(app, headers={"Authorization": f"Bearer {self.test_admin_token}"})
 
     def tearDown(self):
