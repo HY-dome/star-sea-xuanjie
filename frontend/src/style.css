@@ -54,3 +54,6 @@
 .admin-history-item b{font-size:11px;color:#c9efff}
 .admin-history-item span{font-size:10px;color:#78c9e8}
 .admin-history-item small{font-size:9px;line-height:1.6;color:#819ab3;overflow-wrap:anywhere}
+
+/* 管理员密钥登录 */
+.admin-auth-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;margin:12px 0;background:#0b1b2b;border:1px solid #28506a;border-radius:8px}.admin-auth-bar>div:first-child{display:grid;gap:4px}.admin-auth-bar b{font-size:11px;color:#c7eaff}.admin-auth-bar small{font-size:9px;color:#7898b5}.admin-auth-controls{display:flex;gap:7px;flex:1;max-width:480px}.admin-auth-controls input{flex:1;min-width:0;background:#061321;border:1px solid #2a4b65;border-radius:5px;color:#e4f4ff;padding:8px;font:10px 'Noto Sans SC',sans-serif}.admin-auth-button{white-space:nowrap;background:#123b54;border:1px solid #3985a9;border-radius:5px;color:#c9efff;padding:8px 12px;font-size:10px;cursor:pointer}.admin-auth-button:disabled{opacity:.5;cursor:not-allowed}@media(max-width:600px){.admin-auth-bar{align-items:stretch;flex-direction:column}.admin-auth-controls{max-width:none}.admin-auth-controls input{width:100%}}
