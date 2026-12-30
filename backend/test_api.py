@@ -15,18 +15,27 @@ class ContentApiTests(unittest.TestCase):
     def setUp(self):
         import main
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.previous_admin_token = os.environ.get("XUANJIE_ADMIN_TOKEN")
+        self.previous_role_tokens = {key: os.environ.get(key) for key in (
+            "XUANJIE_ADMIN_TOKEN", "XUANJIE_EDITOR_TOKEN", "XUANJIE_REVIEWER_TOKEN", "XUANJIE_READONLY_TOKEN"
+        )}
         self.test_admin_token = "test-admin-token-" + ("x" * 40)
+        self.test_editor_token = "test-editor-token-" + ("x" * 40)
+        self.test_reviewer_token = "test-reviewer-token-" + ("x" * 40)
+        self.test_readonly_token = "test-readonly-token-" + ("x" * 40)
         os.environ["XUANJIE_ADMIN_TOKEN"] = self.test_admin_token
+        os.environ["XUANJIE_EDITOR_TOKEN"] = self.test_editor_token
+        os.environ["XUANJIE_REVIEWER_TOKEN"] = self.test_reviewer_token
+        os.environ["XUANJIE_READONLY_TOKEN"] = self.test_readonly_token
         main.content_store = main.ContentStore(Path(self.temp_dir.name) / "api-test.sqlite3")
         self.client = TestClient(app, headers={"Authorization": f"Bearer {self.test_admin_token}"})
 
     def tearDown(self):
         self.client.close()
-        if self.previous_admin_token is None:
-            os.environ.pop("XUANJIE_ADMIN_TOKEN", None)
-        else:
-            os.environ["XUANJIE_ADMIN_TOKEN"] = self.previous_admin_token
+        for key, value in self.previous_role_tokens.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
         self.temp_dir.cleanup()
 
 
@@ -54,6 +63,9 @@ class ContentApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()["authenticated"])
         self.assertEqual(response.json()["role"], "ADMIN")
+        reviewer = self.client.post("/api/auth/verify", headers={"Authorization": f"Bearer {self.test_reviewer_token}"})
+        self.assertEqual(reviewer.status_code, 200)
+        self.assertEqual(reviewer.json()["role"], "REVIEWER")
 
     def test_admin_audit_log_records_write_attempts(self):
         success = self.client.post("/api/v1/content/inspect", json={
@@ -79,6 +91,39 @@ class ContentApiTests(unittest.TestCase):
     def test_admin_audit_endpoint_requires_authentication(self):
         response = self.client.get("/api/admin/audit", headers={"Authorization": ""})
         self.assertEqual(response.status_code, 401)
+
+    def test_rbac_editor_reviewer_and_readonly_permissions(self):
+        editor = self.client.post("/api/v1/content/inspect",
+            headers={"Authorization": f"Bearer {self.test_editor_token}"},
+            json={"filename": "编辑资料.md", "content": "编辑者可提交审核资料"})
+        self.assertEqual(editor.status_code, 200)
+
+        readonly = self.client.post("/api/v1/content/inspect",
+            headers={"Authorization": f"Bearer {self.test_readonly_token}"},
+            json={"filename": "只读资料.md", "content": "只读角色不得写入"})
+        self.assertEqual(readonly.status_code, 403)
+
+        reviewer_ingest = self.client.post("/api/v1/content/inspect",
+            headers={"Authorization": f"Bearer {self.test_reviewer_token}"},
+            json={"filename": "审核员越权.md", "content": "审核员不得导入"})
+        self.assertEqual(reviewer_ingest.status_code, 403)
+
+        record = self.client.post("/api/v1/content/ingest",
+            json={"filename": "待审核记录.md", "content": "审核员处理的资料"})
+        record_id = record.json()["id"]
+        review = self.client.post(f"/api/v1/content/records/{record_id}/review",
+            headers={"Authorization": f"Bearer {self.test_reviewer_token}"},
+            json={"action": "MARK_STRUCTURED", "note": "角色权限测试"})
+        self.assertEqual(review.status_code, 200)
+
+        audit = self.client.get("/api/admin/audit",
+            headers={"Authorization": f"Bearer {self.test_editor_token}"})
+        self.assertEqual(audit.status_code, 403)
+
+    def test_readonly_role_can_read_public_endpoints(self):
+        response = self.client.get("/api/health",
+            headers={"Authorization": f"Bearer {self.test_readonly_token}"})
+        self.assertEqual(response.status_code, 200)
 
     def test_read_api_remains_public(self):
         response = self.client.get("/api/health", headers={"Authorization": ""})
