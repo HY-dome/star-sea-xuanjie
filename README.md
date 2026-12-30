@@ -58,6 +58,19 @@ docker compose up --build
 
 当前部署边界、认证风险、依赖锁定缺口与 Docker 验收要求见 [部署安全与依赖可复现性审计](docs/部署安全与依赖可复现性审计.md)。在管理接口完成后端认证和权限校验前，不得将管理 API 暴露到公网。
 
+## 管理后台认证配置
+
+所有 /api/ 写入请求都需要管理员 Bearer Token。首次启动前，请在项目根目录创建 .env 文件（可复制 .env.example），并将 XUANJIE_ADMIN_TOKEN 替换为密码管理器生成的高强度随机值，至少32个字符。不要使用示例占位值，不要把真实密钥提交到 Git。
+
+```bash
+# Linux/macOS：生成32字节随机密钥
+openssl rand -hex 32
+# Windows PowerShell：生成64位十六进制随机密钥
+[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+```
+
+随后运行 docker compose up --build，打开前端“资料管理后台”，输入同一密钥登录。退出登录会清除当前浏览器标签页会话中的密钥。未配置密钥时，所有写入接口会返回503并安全关闭；未登录或密钥错误时返回401。当前版本采用单管理员共享密钥，尚未实现多账户/RBAC，不可公开部署管理后台。
+
 ## 项目目录
 
 - `frontend/`：React、TypeScript 与 Three.js 浏览器交互原型。
