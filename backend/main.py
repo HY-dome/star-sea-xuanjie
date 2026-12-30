@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 import hmac
 import os
+import uuid
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
@@ -9,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from content_ingest import ContentStore, inspect_content, load_manifest, validate_manifest
 
-app = FastAPI(title="星海玄界服务接口", description="星海玄界数字宇宙应用后端服务", version="0.2.18")
+app = FastAPI(title="星海玄界服务接口", description="星海玄界数字宇宙应用后端服务", version="0.2.19")
 cors_origins = [origin.strip() for origin in os.getenv(
     "XUANJIE_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
 ).split(",") if origin.strip()]
@@ -19,21 +20,41 @@ app.add_middleware(CORSMiddleware, allow_origins=cors_origins,
 
 @app.middleware("http")
 async def protect_api_writes(request, call_next):
-    """所有 API 写请求必须携带服务端配置的管理员 Bearer Token。"""
-    if request.url.path.startswith("/api/") and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-        expected = os.getenv("XUANJIE_ADMIN_TOKEN", "")
-        if len(expected) < 32:
-            return JSONResponse(
-                status_code=503,
-                content={"detail": "服务端尚未配置有效的管理认证密钥，写入接口已安全关闭"},
-            )
+    """保护所有 API 写请求，并记录成功与拒绝的写入尝试。"""
+    is_api_write = request.url.path.startswith("/api/") and request.method in {"POST", "PUT", "PATCH", "DELETE"}
+    if not is_api_write:
+        return await call_next(request)
+
+    request_id = uuid.uuid4().hex
+    actor = "ANONYMOUS"
+    expected = os.getenv("XUANJIE_ADMIN_TOKEN", "")
+    if len(expected) < 32:
+        response = JSONResponse(
+            status_code=503,
+            content={"detail": "服务端尚未配置有效的管理认证密钥，写入接口已安全关闭"},
+        )
+    else:
         authorization = request.headers.get("Authorization", "")
         scheme, _, supplied = authorization.partition(" ")
         if scheme.lower() != "bearer" or not supplied:
-            return JSONResponse(status_code=401, content={"detail": "需要管理员身份认证"})
-        if not hmac.compare_digest(supplied, expected):
-            return JSONResponse(status_code=401, content={"detail": "管理员认证凭据无效"})
-    return await call_next(request)
+            response = JSONResponse(status_code=401, content={"detail": "需要管理员身份认证"})
+        elif not hmac.compare_digest(supplied, expected):
+            response = JSONResponse(status_code=401, content={"detail": "管理员认证凭据无效"})
+        else:
+            actor = "ADMIN"
+            try:
+                response = await call_next(request)
+            except Exception:
+                _record_system_audit(actor, request.method, request.url.path, 500, request_id)
+                raise
+
+    try:
+        _record_system_audit(actor, request.method, request.url.path, response.status_code, request_id)
+    except Exception:
+        # 审计存储异常不能伪装成业务请求失败，避免客户端重试已成功的写入。
+        pass
+    response.headers["X-Request-ID"] = request_id
+    return response
 
 def resolve_base_dir(backend_dir: Path) -> Path:
     """兼容本机 backend/ 子目录与 Docker 中直接复制到 /app 的目录布局。"""
@@ -46,6 +67,59 @@ def resolve_base_dir(backend_dir: Path) -> Path:
 BASE_DIR = resolve_base_dir(Path(__file__).resolve().parent)
 DB_PATH = Path(os.getenv("XUANJIE_CONTENT_DB", str(BASE_DIR / "data" / "content_archive.sqlite3")))
 content_store = ContentStore(DB_PATH)
+
+
+def _record_system_audit(actor: str, action: str, resource: str, status_code: int, request_id: str) -> None:
+    """写入不包含请求正文、密钥或客户端地址的管理操作审计记录。"""
+    with content_store._connect() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS system_audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                actor TEXT NOT NULL,
+                action TEXT NOT NULL,
+                resource TEXT NOT NULL,
+                status_code INTEGER NOT NULL,
+                request_id TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL
+            )
+        """)
+        conn.execute(
+            "INSERT INTO system_audit_logs(actor,action,resource,status_code,request_id,created_at) VALUES(?,?,?,?,?,?)",
+            (actor, action, resource, status_code, request_id, datetime.now(timezone.utc).isoformat()),
+        )
+
+
+def _require_admin_token(authorization: str) -> None:
+    expected = os.getenv("XUANJIE_ADMIN_TOKEN", "")
+    if len(expected) < 32:
+        raise HTTPException(status_code=503, detail="服务端尚未配置有效的管理认证密钥")
+    scheme, _, supplied = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not supplied or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="需要有效的管理员身份认证")
+
+
+@app.get("/api/admin/audit")
+def list_admin_audit(limit: int = Query(default=100, ge=1, le=500),
+                     authorization: str = ""):
+    """仅管理员可查询系统写入操作审计记录。"""
+    _require_admin_token(authorization)
+    with content_store._connect() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS system_audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                actor TEXT NOT NULL,
+                action TEXT NOT NULL,
+                resource TEXT NOT NULL,
+                status_code INTEGER NOT NULL,
+                request_id TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL
+            )
+        """)
+        rows = conn.execute(
+            "SELECT id,actor,action,resource,status_code,request_id,created_at "
+            "FROM system_audit_logs ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+    return {"items": [dict(row) for row in rows], "count": len(rows), "canon_write_allowed": False}
 
 class SimulationConfig(BaseModel):
     mode: str = Field(default="hybrid", pattern="^(hybrid|real|fantasy)$")
