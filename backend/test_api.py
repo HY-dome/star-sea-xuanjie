@@ -95,6 +95,12 @@ class ContentApiTests(unittest.TestCase):
         response = self.client.get("/api/admin/audit", headers={"Authorization": ""})
         self.assertEqual(response.status_code, 401)
 
+    def test_duplicate_role_secrets_fail_closed(self):
+        os.environ["XUANJIE_EDITOR_TOKEN"] = self.test_admin_token
+        response = self.client.post("/api/auth/verify",
+            headers={"Authorization": f"Bearer {self.test_admin_token}"})
+        self.assertEqual(response.status_code, 401)
+
     def test_rbac_editor_reviewer_and_readonly_permissions(self):
         editor = self.client.post("/api/v1/content/inspect",
             headers={"Authorization": f"Bearer {self.test_editor_token}"},
