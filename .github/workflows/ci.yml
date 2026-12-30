@@ -112,6 +112,23 @@ jobs:
             http://127.0.0.1:8080/api/v1/content/inspect)
           test "$accepted" = "200"
 
+      - name: 验证 SQLite 数据在后端容器重启后持久保存
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload='{"filename":"ci-persistence-smoke.md","content":"CI SQLite 持久化检查内容"}'
+          created=$(curl --fail --silent -H "Content-Type: application/json" -H "Authorization: Bearer $XUANJIE_ADMIN_TOKEN" -d "$payload" http://127.0.0.1:8080/api/v1/content/ingest)
+          record_id=$(python -c "import json,sys; print(json.load(sys.stdin)['id'])" <<< "$created")
+          test -n "$record_id"
+          docker compose restart backend
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/api/health >/dev/null; then break; fi
+            if [ "$attempt" -eq 30 ]; then docker compose logs backend; exit 1; fi
+            sleep 2
+          done
+          restored=$(curl --fail --silent "http://127.0.0.1:8080/api/v1/content/records/$record_id")
+          python -c "import json,sys; d=json.load(sys.stdin); assert d['content']=='CI SQLite 持久化检查内容'" <<< "$restored"
+
       - name: 输出容器状态并清理
         if: always()
         run: |
