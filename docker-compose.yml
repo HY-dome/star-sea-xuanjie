@@ -12,6 +12,7 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
-      - XUANJIE_CONTENT_DB=/app/data/content_archive.sqlite3
+      XUANJIE_CONTENT_DB: /app/data/content_archive.sqlite3
+      XUANJIE_ADMIN_TOKEN: ${XUANJIE_ADMIN_TOKEN:?请先在项目根目录.env中配置至少32位随机管理密钥}
     volumes:
       - ./data:/app/data
