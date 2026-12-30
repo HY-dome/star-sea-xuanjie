@@ -51,7 +51,7 @@ def _role_can_write(role: str, method: str, path: str) -> bool:
 async def protect_api_writes(request, call_next):
     """按角色保护 API 写入，并记录成功与拒绝的写入尝试。"""
     is_api_write = request.url.path.startswith("/api/") and request.method in {"POST", "PUT", "PATCH", "DELETE"}
-    if not is_api_write:
+    if not is_api_write or request.url.path == "/api/auth/login":
         return await call_next(request)
 
     request_id = uuid.uuid4().hex
@@ -59,20 +59,25 @@ async def protect_api_writes(request, call_next):
     configured = [token for token in _configured_role_tokens().values() if len(token) >= 32]
     authorization = request.headers.get("Authorization", "")
     scheme, _, supplied = authorization.partition(" ")
-    role = _resolve_token_role(supplied) if scheme.lower() == "bearer" and supplied else None
-
-    if not configured:
-        response = JSONResponse(status_code=503, content={"detail": "服务端尚未配置有效的角色认证密钥，写入接口已安全关闭"})
+    account = auth_store.resolve_session(supplied) if scheme.lower() == "bearer" and supplied else None
+    legacy_role = _resolve_token_role(supplied) if scheme.lower() == "bearer" and supplied else None
+    role = account["role"] if account else legacy_role
+    actor = f"ACCOUNT:{account['id']}" if account else (f"LEGACY:{legacy_role}" if legacy_role else "ANONYMOUS")
+    if request.url.path == "/api/auth/bootstrap":
+        if legacy_role != "ADMIN":
+            response = JSONResponse(status_code=401, content={"detail": "首次初始化必须使用现有管理员引导密钥"})
+        else:
+            response = await call_next(request)
     elif role is None:
-        response = JSONResponse(status_code=401, content={"detail": "需要有效的身份认证凭据"})
-    elif request.url.path == "/api/auth/verify":
-        actor = role
+        if not configured and auth_store.count_accounts() == 0:
+            response = JSONResponse(status_code=503, content={"detail": "尚未配置管理员引导密钥，账户系统无法初始化"})
+        else:
+            response = JSONResponse(status_code=401, content={"detail": "需要有效的身份认证凭据"})
+    elif request.url.path in {"/api/auth/verify", "/api/auth/logout"}:
         response = await call_next(request)
     elif not _role_can_write(role, request.method, request.url.path):
-        actor = role
         response = JSONResponse(status_code=403, content={"detail": "当前账户角色无权执行此操作"})
     else:
-        actor = role
         try:
             response = await call_next(request)
         except Exception:
