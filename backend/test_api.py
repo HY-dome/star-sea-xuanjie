@@ -1,4 +1,5 @@
 import unittest
+import os
 import tempfile
 from pathlib import Path
 
@@ -14,12 +15,43 @@ class ContentApiTests(unittest.TestCase):
     def setUp(self):
         import main
         self.temp_dir = tempfile.TemporaryDirectory()
+        self.previous_admin_token = os.environ.get("XUANJIE_ADMIN_TOKEN")
+        self.test_admin_token = "test-admin-token-" + ("x" * 40)
+        os.environ["XUANJIE_ADMIN_TOKEN"] = self.test_admin_token
         main.content_store = main.ContentStore(Path(self.temp_dir.name) / "api-test.sqlite3")
-        self.client = TestClient(app)
+        self.client = TestClient(app, headers={"Authorization": f"Bearer {self.test_admin_token}"})
 
     def tearDown(self):
         self.client.close()
+        if self.previous_admin_token is None:
+            os.environ.pop("XUANJIE_ADMIN_TOKEN", None)
+        else:
+            os.environ["XUANJIE_ADMIN_TOKEN"] = self.previous_admin_token
         self.temp_dir.cleanup()
+
+
+    def test_write_api_rejects_missing_or_invalid_admin_token(self):
+        missing = self.client.post("/api/v1/content/inspect", headers={"Authorization": ""}, json={
+            "filename": "匿名资料.md", "content": "不应被处理"
+        })
+        invalid = self.client.post("/api/v1/content/inspect", headers={
+            "Authorization": "Bearer wrong-token"
+        }, json={"filename": "伪造资料.md", "content": "不应被处理"})
+        self.assertEqual(missing.status_code, 401)
+        self.assertEqual(invalid.status_code, 401)
+
+    def test_write_api_fails_closed_without_server_secret(self):
+        import main
+        os.environ.pop("XUANJIE_ADMIN_TOKEN", None)
+        response = self.client.post("/api/v1/content/inspect", json={
+            "filename": "未配置密钥.md", "content": "不应被处理"
+        })
+        self.assertEqual(response.status_code, 503)
+        os.environ["XUANJIE_ADMIN_TOKEN"] = self.test_admin_token
+
+    def test_read_api_remains_public(self):
+        response = self.client.get("/api/health", headers={"Authorization": ""})
+        self.assertEqual(response.status_code, 200)
 
     def test_inspect_does_not_write_canon(self):
         response = self.client.post("/api/v1/content/inspect", json={
