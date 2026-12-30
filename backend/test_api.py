@@ -74,7 +74,7 @@ class ContentApiTests(unittest.TestCase):
         self.assertEqual(items[0]["status_code"], 401)
         self.assertEqual(items[1]["actor"], "ADMIN")
         self.assertEqual(items[1]["status_code"], 200)
-        self.assertTrue(audit.headers.get("X-Request-ID") is None)
+        self.assertTrue(success.headers.get("X-Request-ID"))
 
     def test_admin_audit_endpoint_requires_authentication(self):
         response = self.client.get("/api/admin/audit")
