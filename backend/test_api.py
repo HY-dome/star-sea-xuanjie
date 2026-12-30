@@ -49,6 +49,12 @@ class ContentApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         os.environ["XUANJIE_ADMIN_TOKEN"] = self.test_admin_token
 
+    def test_admin_auth_verification_endpoint(self):
+        response = self.client.post("/api/auth/verify")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["authenticated"])
+        self.assertEqual(response.json()["role"], "ADMIN")
+
     def test_read_api_remains_public(self):
         response = self.client.get("/api/health", headers={"Authorization": ""})
         self.assertEqual(response.status_code, 200)
