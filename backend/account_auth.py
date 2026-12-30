@@ -77,8 +77,20 @@ class AccountAuthStore:
         return self.get_account(account_id)
 
     def create_initial_admin(self, username: str, password: str):
-        if self.count_accounts() != 0: raise ValueError("账户系统已初始化")
-        return self.create_account(username, password, "ADMIN")
+        username = username.strip()
+        if not USERNAME_PATTERN.fullmatch(username):
+            raise ValueError("账户名须为3至64位字母、数字、点、下划线或连字符")
+        if len(password) < 12 or len(password) > 256:
+            raise ValueError("密码长度必须为12至256个字符")
+        account_id = secrets.token_hex(16)
+        password_hash = self._password_hash(password)
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if conn.execute("SELECT COUNT(*) FROM auth_accounts").fetchone()[0] != 0:
+                raise ValueError("账户系统已初始化")
+            conn.execute("INSERT INTO auth_accounts(id,username,password_hash,role) VALUES(?,?,?,'ADMIN')",
+                (account_id, username, password_hash))
+        return self.get_account(account_id)
 
     def get_account(self, account_id: str):
         with self._connect() as conn:
@@ -97,6 +109,7 @@ class AccountAuthStore:
         if next_role not in ROLES: raise ValueError("无效的账户角色")
         next_enabled = account["enabled"] if enabled is None else int(enabled)
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             if account["role"] == "ADMIN" and (next_role != "ADMIN" or not next_enabled):
                 admins = conn.execute("SELECT COUNT(*) FROM auth_accounts WHERE role='ADMIN' AND enabled=1").fetchone()[0]
                 if admins <= 1: raise ValueError("不能禁用或降级最后一个启用的管理员")
