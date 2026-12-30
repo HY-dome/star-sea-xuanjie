@@ -51,12 +51,15 @@ class ContentApiTests(unittest.TestCase):
 
     def test_write_api_fails_closed_without_server_secret(self):
         import main
-        os.environ.pop("XUANJIE_ADMIN_TOKEN", None)
+        role_keys = ("XUANJIE_ADMIN_TOKEN", "XUANJIE_EDITOR_TOKEN", "XUANJIE_REVIEWER_TOKEN", "XUANJIE_READONLY_TOKEN")
+        previous = {key: os.environ.pop(key, None) for key in role_keys}
         response = self.client.post("/api/v1/content/inspect", json={
             "filename": "未配置密钥.md", "content": "不应被处理"
         })
         self.assertEqual(response.status_code, 503)
-        os.environ["XUANJIE_ADMIN_TOKEN"] = self.test_admin_token
+        for key, value in previous.items():
+            if value is not None:
+                os.environ[key] = value
 
     def test_admin_auth_verification_endpoint(self):
         response = self.client.post("/api/auth/verify")
