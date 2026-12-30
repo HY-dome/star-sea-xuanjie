@@ -221,6 +221,25 @@ class ContentApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()["passed"])
 
+    def test_base_dir_supports_local_and_docker_layouts(self):
+        import main
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            local_project = root / "local-project"
+            local_backend = local_project / "backend"
+            local_backend.mkdir(parents=True)
+            local_manifest = local_project / "data" / "v2.6" / "v2.6_migration_manifest.json"
+            local_manifest.parent.mkdir(parents=True)
+            local_manifest.write_text("{}", encoding="utf-8")
+            self.assertEqual(main.resolve_base_dir(local_backend), local_project.resolve())
+
+            docker_app = root / "app"
+            docker_app.mkdir()
+            docker_manifest = docker_app / "data" / "v2.6" / "v2.6_migration_manifest.json"
+            docker_manifest.parent.mkdir(parents=True)
+            docker_manifest.write_text("{}", encoding="utf-8")
+            self.assertEqual(main.resolve_base_dir(docker_app), docker_app.resolve())
+
     def test_character_cultivation_and_affiliation_apis(self):
         character = self.client.post("/api/v1/world/entities", json={"entity_type":"CHARACTER", "name":"接口人物"}).json()
         faction = self.client.post("/api/v1/world/entities", json={"entity_type":"FACTION", "name":"接口宗门"}).json()
