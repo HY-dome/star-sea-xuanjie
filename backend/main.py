@@ -67,7 +67,7 @@ async def protect_api_writes(request, call_next):
     authorization = request.headers.get("Authorization", "")
     scheme, _, supplied = authorization.partition(" ")
     account = auth_store.resolve_session(supplied) if scheme.lower() == "bearer" and supplied else None
-    legacy_role = _resolve_legacy_role(supplied) if scheme.lower() == "bearer" and supplied else None
+    legacy_role = (_resolve_token_role(supplied) if request.url.path == "/api/auth/bootstrap" else _resolve_legacy_role(supplied)) if scheme.lower() == "bearer" and supplied else None
     role = account["role"] if account else legacy_role
     actor = f"ACCOUNT:{account['id']}" if account else (f"LEGACY:{legacy_role}" if legacy_role else "ANONYMOUS")
     if request.url.path == "/api/auth/bootstrap":
