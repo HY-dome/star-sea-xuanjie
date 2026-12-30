@@ -16,7 +16,7 @@ cors_origins = [origin.strip() for origin in os.getenv(
     "XUANJIE_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
 ).split(",") if origin.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=cors_origins,
-                   allow_methods=["GET", "POST", "PUT", "OPTIONS"],
+                   allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
                    allow_headers=["Content-Type", "Authorization"])
 
 def _configured_role_tokens():
@@ -110,7 +110,7 @@ def resolve_base_dir(backend_dir: Path) -> Path:
 BASE_DIR = resolve_base_dir(Path(__file__).resolve().parent)
 DB_PATH = Path(os.getenv("XUANJIE_CONTENT_DB", str(BASE_DIR / "data" / "content_archive.sqlite3")))
 content_store = ContentStore(DB_PATH)
-auth_store = AccountAuthStore(DB_PATH.parent / "auth_accounts.sqlite3")
+auth_store = AccountAuthStore(DB_PATH)
 
 
 def _record_system_audit(actor: str, action: str, resource: str, status_code: int, request_id: str) -> None:
