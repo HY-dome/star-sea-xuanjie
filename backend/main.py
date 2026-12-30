@@ -253,7 +253,7 @@ def verify_admin_authentication(authorization: str = Header(default="", alias="A
     """验证角色凭据并返回最小角色信息。"""
     scheme, _, supplied = authorization.partition(" ")
     account = auth_store.resolve_session(supplied) if scheme.lower() == "bearer" and supplied else None
-    role = account["role"] if account else (_resolve_token_role(supplied) if scheme.lower() == "bearer" else None)
+    role = account["role"] if account else (_resolve_legacy_role(supplied) if scheme.lower() == "bearer" else None)
     if role is None:
         raise HTTPException(status_code=401, detail="身份认证失败")
     return {"authenticated": True, "role": role, "account": account}
