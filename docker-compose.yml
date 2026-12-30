@@ -13,6 +13,9 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       XUANJIE_CONTENT_DB: /app/data/content_archive.sqlite3
-      XUANJIE_ADMIN_TOKEN: ${XUANJIE_ADMIN_TOKEN:?请先在项目根目录.env中配置至少32位随机管理密钥}
+      XUANJIE_ADMIN_TOKEN: ${XUANJIE_ADMIN_TOKEN:?请先在项目根目录.env中配置至少32位随机管理员密钥}
+      XUANJIE_EDITOR_TOKEN: ${XUANJIE_EDITOR_TOKEN:-}
+      XUANJIE_REVIEWER_TOKEN: ${XUANJIE_REVIEWER_TOKEN:-}
+      XUANJIE_READONLY_TOKEN: ${XUANJIE_READONLY_TOKEN:-}
     volumes:
       - ./data:/app/data
