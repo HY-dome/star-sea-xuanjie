@@ -6,6 +6,7 @@ type Stats = { records_total:number; by_status:Record<string,number>; entities_t
 type EntityItem = { id:string; entity_type:string; name:string; description:string; lifecycle_status:string }
 type GraphEdge = { source_entity_id:string; target_entity_id:string; source_name:string; target_name:string; relation:string; note:string }
 type TimelineItem = { entity_id:string; name:string; event_date:string; date_precision:string; location_entity_id:string; location_name:string }
+type AuditItem = { id:number; actor:string; action:string; resource:string; status_code:number; request_id:string; created_at:string }
 const API = ''
 const apiFetch = (input: RequestInfo | URL, init: RequestInit = {}) => {
  const headers = new Headers(init.headers || {})
@@ -22,6 +23,7 @@ export default function AdminPanel(){
  const [keyword,setKeyword]=useState(''),[status,setStatus]=useState(''),[selected,setSelected]=useState<RecordItem|null>(null)
  const [detail,setDetail]=useState<any>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
  const [tokenInput,setTokenInput]=useState(''),[authenticated,setAuthenticated]=useState(Boolean(sessionStorage.getItem('xuanjie_admin_token')))
+ const [auditItems,setAuditItems]=useState<AuditItem[]>([]),[auditBusy,setAuditBusy]=useState(false)
  const [entities,setEntities]=useState<EntityItem[]>([]),[entityType,setEntityType]=useState('CHARACTER'),[entityName,setEntityName]=useState(''),[entityDescription,setEntityDescription]=useState(''),[entityFilter,setEntityFilter]=useState('')
  const [entityDetail,setEntityDetail]=useState<any>(null),[linkRecordId,setLinkRecordId]=useState(''),[linkRelation,setLinkRelation]=useState('SUPPORTS'),[linkNote,setLinkNote]=useState('')
  const [files,setFiles]=useState<File[]>([])
@@ -35,6 +37,7 @@ export default function AdminPanel(){
  const [filename,setFilename]=useState(''),[source,setSource]=useState(''),[content,setContent]=useState('')
  const login=async()=>{const candidate=tokenInput.trim();if(candidate.length<32){setMessage('管理密钥至少需要32个字符。');return}setBusy(true);try{const response=await fetch(`${API}/api/auth/verify`,{method:'POST',headers:{Authorization:`Bearer ${candidate}`}});const data=await response.json();if(!response.ok||!data.authenticated)throw new Error(data.detail||'认证失败，请检查管理密钥。');sessionStorage.setItem('xuanjie_admin_token',candidate);setAuthenticated(true);setTokenInput('');setMessage('管理员认证成功；密钥仅保存在当前浏览器会话。');}catch(e){setMessage(e instanceof Error?e.message:'认证失败')}finally{setBusy(false)}}
  const logout=()=>{sessionStorage.removeItem('xuanjie_admin_token');setAuthenticated(false);setMessage('已退出管理员会话。')}
+ const loadAudit=async()=>{setAuditBusy(true);try{const r=await apiFetch(`${API}/api/admin/audit?limit=100`);const d=await r.json();if(!r.ok)throw new Error(d.detail||'读取操作审计失败');setAuditItems(d.items||[])}catch(e){setMessage(e instanceof Error?e.message:'读取操作审计失败')}finally{setAuditBusy(false)}}
  const load=useCallback(async()=>{setBusy(true);setMessage('');try{const qs=new URLSearchParams({limit:'100'});if(status)qs.set('status',status);if(keyword.trim())qs.set('keyword',keyword.trim());const [r,s,er,gr,tr,eraResponse]=await Promise.all([apiFetch(`${API}/api/v1/content/records?${qs}`),apiFetch(`${API}/api/v1/content/stats`),apiFetch(`${API}/api/v1/world/entities?limit=200`),apiFetch(`${API}/api/v1/world/graph?limit=200`),apiFetch(`${API}/api/v1/world/events/timeline`),apiFetch(`${API}/api/v1/world/time/eras`)]);if(!r.ok||!s.ok||!er.ok||!gr.ok||!tr.ok||!eraResponse.ok)throw new Error('无法读取资料库，请确认后端服务已启动。');const rd=await r.json();setItems(rd.items||[]);setStats(await s.json());const ed=await er.json();setEntities(ed.items||[]);const gd=await gr.json();setGraphEdges(gd.edges||[]);const td=await tr.json();setTimeline(td.items||[]);const eraData=await eraResponse.json();setEras(eraData.items||[])}catch(e){setMessage(e instanceof Error?e.message:'读取失败')}finally{setBusy(false)}},[keyword,status])
  useEffect(()=>{void load()},[load])
  const open=async(item:RecordItem)=>{setSelected(item);try{const r=await apiFetch(`${API}/api/v1/content/records/${item.id}`);if(!r.ok)throw new Error('读取资料详情失败');setDetail(await r.json())}catch(e){setMessage(e instanceof Error?e.message:'读取失败')}}
@@ -126,6 +129,11 @@ export default function AdminPanel(){
     </div>
    </div>}
   </div>
+  {authenticated&&<div className="admin-card admin-inner-card admin-audit-card">
+   <div className="admin-card-title">管理操作审计</div>
+   <div className="admin-toolbar"><span className="admin-muted">记录管理写入与被拒绝的请求；不保存正文、密钥或客户端地址。</span><button type="button" className="admin-auth-button" onClick={()=>void loadAudit()} disabled={auditBusy}>{auditBusy?'读取中…':'刷新审计记录'}</button></div>
+   <div className="admin-history-list">{auditItems.map(item=><div className="admin-history-item" key={item.id}><b>{item.actor} · {item.action} · HTTP {item.status_code}</b><span>{item.resource}</span><small>{new Date(item.created_at).toLocaleString('zh-CN')} · 请求编号 {item.request_id}</small></div>)}{!auditItems.length&&<div className="admin-empty">点击“刷新审计记录”查看最近的管理写入记录。</div>}</div>
+  </div>}
   <div className="admin-safety"><AlertTriangle size={15}/> 安全边界：审核操作仅调整资料生命周期状态，不提供直接写入 CANON 正式档案的能力。</div>
  </section>
 }
