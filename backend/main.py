@@ -3,7 +3,7 @@ import hmac
 import os
 import uuid
 from pathlib import Path
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -206,9 +206,11 @@ def bootstrap_first_admin(request: AccountBootstrapRequest):
     return {"created": True, "account": account, "next_step": "请使用新账户名和密码登录"}
 
 @app.post("/api/auth/login")
-def login_account(request: AccountLoginRequest):
+def login_account(request: AccountLoginRequest, http_request: Request):
+    # Nginx 覆盖 X-Real-IP；Compose 后端仅绑定本机回环地址。
+    source_ip = http_request.headers.get("x-real-ip") or (http_request.client.host if http_request.client else "unknown")
     try:
-        token, account, expires_at = auth_store.login(request.username, request.password)
+        token, account, expires_at = auth_store.login(request.username, request.password, source_ip)
     except PermissionError as exc:
         status = 429 if "过多" in str(exc) else 401
         raise HTTPException(status_code=status, detail=str(exc)) from exc
