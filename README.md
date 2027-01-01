@@ -246,7 +246,9 @@ Docker 前端 Nginx 新增 `/api/` 反向代理，转发到 Compose 内部后端
 - Nginx 为前端页面和反向代理 API 响应统一添加 X-Content-Type-Options: nosniff、X-Frame-Options: DENY、Referrer-Policy、Permissions-Policy 和 Cross-Origin-Resource-Policy: same-origin。
 - 关闭 Nginx 版本信息暴露（server_tokens off）。
 - CI Docker smoke 自动检查上述响应头，防止后续配置回归。
-- 默认本机 HTTP 部署不启用 HSTS；如未来启用 HTTPS，应在真实 TLS 终止层另行配置 HSTS。
+- 第157次 CI 三个 job 全部通过，Chromium E2E 1项通过；安全响应头、Docker/Compose、SQLite 备份恢复和账户角色测试通过。
+- 验收报告：[V0.2.25浏览器安全响应头与部署加固验收报告](docs/V0.2.25浏览器安全响应头与部署加固验收报告.md)；[CI记录](https://github.com/HY-dome/star-sea-xuanjie/actions/runs/53141389863)。
+
 
 ## V0.2.24 SQLite 备份恢复与安全验收
 
