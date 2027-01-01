@@ -11,7 +11,7 @@ from account_auth import AccountAuthStore
 
 from content_ingest import ContentStore, inspect_content, load_manifest, validate_manifest
 
-app = FastAPI(title="星海玄界服务接口", description="星海玄界数字宇宙应用后端服务", version="0.2.22")
+app = FastAPI(title="星海玄界服务接口", description="星海玄界数字宇宙应用后端服务", version="0.2.23")
 cors_origins = [origin.strip() for origin in os.getenv(
     "XUANJIE_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
 ).split(",") if origin.strip()]
