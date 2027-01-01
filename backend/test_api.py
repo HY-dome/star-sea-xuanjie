@@ -57,7 +57,7 @@ class ContentApiTests(unittest.TestCase):
         login = self.client.post("/api/auth/login", json={"username":"mfa.admin","password":"correct-horse-battery-mfa"}).json()
         headers = {"Authorization":"Bearer "+login["access_token"]}
         setup = self.client.post("/api/auth/mfa/setup", headers=headers, json={"current_password":"correct-horse-battery-mfa"})
-        self.assertEqual(setup.status_code, 200)
+        self.assertEqual(setup.status_code, 200, setup.text)
         secret = setup.json()["secret"]
         self.assertIn("otpauth://totp/", setup.json()["otpauth_uri"])
         bad_confirm = self.client.post("/api/auth/mfa/confirm", headers=headers, json={"code":"000000"})
@@ -105,7 +105,7 @@ class ContentApiTests(unittest.TestCase):
         os.environ.pop("XUANJIE_MFA_ENCRYPTION_KEY", None)
         try:
             response = self.client.post("/api/auth/mfa/setup", headers={"Authorization":"Bearer "+login["access_token"]}, json={"current_password":"correct-horse-battery-nokey"})
-            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.status_code, 503, response.text)
         finally:
             os.environ["XUANJIE_MFA_ENCRYPTION_KEY"] = self.test_mfa_key
 
