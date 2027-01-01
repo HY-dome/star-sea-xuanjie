@@ -248,8 +248,8 @@ Docker 前端 Nginx 新增 `/api/` 反向代理，转发到 Compose 内部后端
 - 恢复前先验证备份并自动创建恢复前安全副本，使用临时快照和原子替换恢复。
 - 恢复前必须停止 Docker Compose 服务；恢复后重新启动并执行完整性检查。
 - 新增 Windows PowerShell、Linux/macOS 操作说明：[SQLite数据库备份与恢复操作手册](docs/SQLite数据库备份与恢复操作手册.md)。
-- GitHub Actions 第140次运行：后端77项测试、前端 npm ci 构建、Docker/Compose、Chromium E2E 和 SQLite 备份恢复演练全部通过。
-- 验收报告：[V0.2.24 SQLite备份恢复与安全验收报告](docs/V0.2.24SQLite备份恢复与安全验收报告.md)；[CI记录](https://github.com/HY-dome/star-sea-xuanjie/actions/runs/53110951818)。
+- GitHub Actions 第140次运行：后端77项测试、前端 npm ci 构建、Docker/Compose、Chromium E2E 和 SQLite 备份恢复演练全部通过；E2E 还覆盖审核员与只读角色边界。
+- 验收报告：[V0.2.24 SQLite备份恢复与安全验收报告](docs/V0.2.24SQLite备份恢复与安全验收报告.md)；[CI记录](https://github.com/HY-dome/star-sea-xuanjie/actions/runs/53111147395)。
 
 ## V0.2.23 账户密码与会话管理
 
