@@ -7,6 +7,7 @@ PBKDF2_ITERATIONS = 600_000
 SESSION_TTL_SECONDS = 8 * 60 * 60
 LOGIN_WINDOW_SECONDS = 15 * 60
 LOGIN_MAX_FAILURES = 5
+LOGIN_SOURCE_MAX_FAILURES = 30
 USERNAME_PATTERN = re.compile(r"^[a-zA-Z0-9_.-]{3,64}$")
 ROLES = {"ADMIN", "EDITOR", "REVIEWER", "READ_ONLY"}
 
@@ -43,6 +44,11 @@ class AccountAuthStore:
             CREATE TABLE IF NOT EXISTS auth_login_attempts (
                 username_key TEXT PRIMARY KEY, window_started INTEGER NOT NULL, failures INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS auth_login_limits (
+                limit_key TEXT PRIMARY KEY, scope TEXT NOT NULL CHECK(scope IN ('identity','source')),
+                window_started INTEGER NOT NULL, failures INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_auth_login_limits_window ON auth_login_limits(window_started);
             """)
             columns = {row[1] for row in conn.execute("PRAGMA table_info(auth_sessions)")}
             if "session_id" not in columns:
@@ -126,33 +132,58 @@ class AccountAuthStore:
                 conn.execute("UPDATE auth_sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL", (int(time.time()), account_id))
         return self.get_account(account_id)
 
-    def _rate_limited(self, username: str):
-        now = int(time.time()); key = hashlib.sha256(username.strip().lower().encode()).hexdigest()
-        with self._connect() as conn: row = conn.execute("SELECT window_started,failures FROM auth_login_attempts WHERE username_key=?", (key,)).fetchone()
-        return bool(row and now-row["window_started"] < LOGIN_WINDOW_SECONDS and row["failures"] >= LOGIN_MAX_FAILURES)
+    @staticmethod
+    def _rate_limit_keys(username: str, source_ip: str):
+        normalized_username = username.strip().casefold()
+        normalized_source = source_ip.strip()[:128] or 'unknown'
+        identity_material = f'identity|{normalized_username}|{normalized_source}'.encode()
+        source_material = f'source|{normalized_source}'.encode()
+        return hashlib.sha256(identity_material).hexdigest(), hashlib.sha256(source_material).hexdigest()
 
-    def _record_login_failure(self, username: str):
-        now = int(time.time()); key = hashlib.sha256(username.strip().lower().encode()).hexdigest()
+    def _rate_limited(self, username: str, source_ip: str):
+        identity_key, source_key = self._rate_limit_keys(username, source_ip)
+        now = int(time.time())
         with self._connect() as conn:
-            row = conn.execute("SELECT window_started,failures FROM auth_login_attempts WHERE username_key=?", (key,)).fetchone()
-            if not row or now-row["window_started"] >= LOGIN_WINDOW_SECONDS:
-                conn.execute("INSERT OR REPLACE INTO auth_login_attempts(username_key,window_started,failures) VALUES(?,?,1)", (key,now))
-            else: conn.execute("UPDATE auth_login_attempts SET failures=failures+1 WHERE username_key=?", (key,))
+            rows = conn.execute('SELECT scope,window_started,failures FROM auth_login_limits WHERE limit_key IN (?,?)', (identity_key, source_key)).fetchall()
+        for row in rows:
+            maximum = LOGIN_MAX_FAILURES if row['scope'] == 'identity' else LOGIN_SOURCE_MAX_FAILURES
+            if now - row['window_started'] < LOGIN_WINDOW_SECONDS and row['failures'] >= maximum:
+                return True
+        return False
 
-    def login(self, username: str, password: str):
+    def _record_login_failure(self, username: str, source_ip: str):
+        identity_key, source_key = self._rate_limit_keys(username, source_ip)
+        now = int(time.time())
+        with self._connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            for key, scope in ((identity_key, 'identity'), (source_key, 'source')):
+                row = conn.execute('SELECT window_started,failures FROM auth_login_limits WHERE limit_key=?', (key,)).fetchone()
+                if not row or now - row['window_started'] >= LOGIN_WINDOW_SECONDS:
+                    conn.execute('INSERT OR REPLACE INTO auth_login_limits(limit_key,scope,window_started,failures) VALUES(?,?,?,1)', (key, scope, now))
+                else:
+                    conn.execute('UPDATE auth_login_limits SET failures=failures+1 WHERE limit_key=?', (key,))
+
+    def _clear_login_failures(self, username: str, source_ip: str):
+        identity_key, source_key = self._rate_limit_keys(username, source_ip)
+        with self._connect() as conn:
+            conn.execute('DELETE FROM auth_login_limits WHERE limit_key IN (?,?)', (identity_key, source_key))
+
+    def login(self, username: str, password: str, source_ip: str = 'unknown'):
         username = username.strip()
-        if self._rate_limited(username): raise PermissionError("登录尝试过多，请15分钟后重试")
-        with self._connect() as conn: row = conn.execute("SELECT * FROM auth_accounts WHERE username=? COLLATE NOCASE", (username,)).fetchone()
-        if not row or not row["enabled"] or not self._verify_password(password, row["password_hash"] if row else ""):
-            self._record_login_failure(username); raise PermissionError("账户名或密码错误")
-        key = hashlib.sha256(username.lower().encode()).hexdigest()
-        with self._connect() as conn: conn.execute("DELETE FROM auth_login_attempts WHERE username_key=?", (key,))
-        token = secrets.token_urlsafe(48); now = int(time.time())
+        source_ip = source_ip.strip()[:128] or 'unknown'
+        if self._rate_limited(username, source_ip):
+            raise PermissionError('登录请求过多，请稍后重试')
         with self._connect() as conn:
-            conn.execute("INSERT INTO auth_sessions(token_hash,session_id,account_id,created_at,expires_at) VALUES(?,?,?,?,?)",
-                (hashlib.sha256(token.encode()).hexdigest(), secrets.token_hex(16), row["id"], now, now+SESSION_TTL_SECONDS))
-        return token, self.get_account(row["id"]), now+SESSION_TTL_SECONDS
-
+            row = conn.execute('SELECT * FROM auth_accounts WHERE username=? COLLATE NOCASE', (username,)).fetchone()
+        if not row or not row['enabled'] or not self._verify_password(password, row['password_hash'] if row else ''):
+            self._record_login_failure(username, source_ip)
+            raise PermissionError('账户名或密码错误')
+        self._clear_login_failures(username, source_ip)
+        token = secrets.token_urlsafe(48)
+        now = int(time.time())
+        with self._connect() as conn:
+            conn.execute('INSERT INTO auth_sessions(token_hash,session_id,account_id,created_at,expires_at) VALUES(?,?,?,?,?)', (hashlib.sha256(token.encode()).hexdigest(), secrets.token_hex(16), row['id'], now, now+SESSION_TTL_SECONDS))
+        return token, self.get_account(row['id']), now+SESSION_TTL_SECONDS
     def resolve_session(self, token: str):
         if not token: return None
         digest = hashlib.sha256(token.encode()).hexdigest(); now = int(time.time())
