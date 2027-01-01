@@ -1,7 +1,7 @@
 name: 持续集成
 
 permissions:
-  contents: write
+  contents: read
 
 on:
   push:
@@ -56,22 +56,8 @@ jobs:
         with:
           node-version: "22"
 
-      - name: 更新 npm 锁文件并安装依赖
-        run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          npm ci --no-audit --no-fund
-
-      - name: 提交依赖锁文件
-        working-directory: .
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add frontend/package-lock.json
-          if ! git diff --cached --quiet; then
-            git commit -m "build: update frontend npm lockfile for Playwright"
-            git pull --rebase origin main
-            git push origin HEAD:main
-          fi
+      - name: 根据锁文件安装前端依赖
+        run: npm ci --no-audit --no-fund
 
       - name: TypeScript 与 Vite 构建
         run: npm run build
@@ -146,6 +132,22 @@ jobs:
           restored=$(curl --fail --silent "http://127.0.0.1:8080/api/v1/content/records/$record_id")
           python -c "import json,sys; d=json.load(sys.stdin); assert d['content']=='CI SQLite 持久化检查内容'" <<< "$restored"
 
+      - name: 安装 Node.js 22 用于浏览器端到端测试
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 安装浏览器测试依赖
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: 执行真实 Chromium 浏览器端到端测试
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8080
+        run: npm run test:e2e
       - name: 输出容器状态并清理
         if: always()
         run: |
