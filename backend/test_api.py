@@ -103,6 +103,21 @@ class ContentApiTests(unittest.TestCase):
         denied = self.client.get("/api/admin/accounts", headers={"Authorization": "Bearer " + self.test_editor_token})
         self.assertEqual(denied.status_code, 401)
 
+    def test_session_history_is_limited_to_one_hundred_rows(self):
+        import main, hashlib, time
+        account = main.auth_store.create_initial_admin("session.limit", "correct-horse-battery-f")
+        now = int(time.time())
+        with main.auth_store._connect() as conn:
+            for index in range(105):
+                token_hash = hashlib.sha256(("synthetic-session-" + str(index)).encode()).hexdigest()
+                conn.execute("INSERT INTO auth_sessions(token_hash,session_id,account_id,created_at,expires_at) VALUES(?,?,?,?,?)",
+                    (token_hash, "session-" + str(index), account["id"], now-index, now+3600))
+        login = self.client.post("/api/auth/login", json={"username":"session.limit","password":"correct-horse-battery-f"}).json()
+        headers = {"Authorization":"Bearer " + login["access_token"]}
+        listing = self.client.get("/api/auth/sessions", headers=headers)
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(len(listing.json()["items"]), 100)
+
     def test_account_can_list_and_revoke_one_session(self):
         self.client.post("/api/auth/bootstrap", json={"username":"sessions.admin","password":"correct-horse-battery-7"})
         first = self.client.post("/api/auth/login", json={"username":"sessions.admin","password":"correct-horse-battery-7"}).json()
