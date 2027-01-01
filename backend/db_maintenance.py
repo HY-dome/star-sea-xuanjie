@@ -14,7 +14,7 @@ def verify_database(path: str | Path) -> dict:
     if not db.is_file():
         return {"valid": False, "path": str(db), "message": "数据库文件不存在"}
     try:
-        with sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=30) as conn:
+        with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=30) as conn:
             integrity_rows = [row[0] for row in conn.execute("PRAGMA integrity_check")]
             foreign_key_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
             tables = [row[0] for row in conn.execute(
