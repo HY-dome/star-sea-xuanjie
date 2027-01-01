@@ -250,15 +250,11 @@ class AccountAuthStore:
             row = conn.execute("SELECT mfa_enabled,mfa_secret_enc,mfa_recovery_hashes FROM auth_accounts WHERE id=? AND enabled=1", (account_id,)).fetchone()
         if not row or not row["mfa_enabled"]:
             return bool(row)
-        if totp_code_value and row["mfa_secret_enc"]:
-            secret = decrypt_totp_secret(row["mfa_secret_enc"], encryption_key)
-            if verify_totp(secret, totp_code_value):
-                return True
+        # 先尝试独立恢复码：即使加密密钥暂时不可用，用户仍可使用一次性恢复码登录并处理 MFA。
         if recovery_code:
-            # 单次恢复码消费使用写锁，防止并发请求重复使用同一恢复码。
             with self._connect() as conn:
                 conn.execute("BEGIN IMMEDIATE")
-                current = conn.execute("SELECT mfa_recovery_hashes FROM auth_accounts WHERE id=? AND mfa_enabled=1", (account_id,)).fetchone()
+                current = conn.execute("SELECT mfa_recovery_hashes FROM auth_accounts WHERE id=? AND mfa_enabled=1 AND enabled=1", (account_id,)).fetchone()
                 hashes = json.loads(current["mfa_recovery_hashes"] or "[]") if current else []
                 for index, encoded in enumerate(hashes):
                     if verify_recovery_code(recovery_code, encoded):
@@ -266,6 +262,10 @@ class AccountAuthStore:
                         conn.execute("UPDATE auth_accounts SET mfa_recovery_hashes=? WHERE id=?",
                                      (json.dumps(hashes), account_id))
                         return True
+        if totp_code_value and row["mfa_secret_enc"]:
+            secret = decrypt_totp_secret(row["mfa_secret_enc"], encryption_key)
+            if verify_totp(secret, totp_code_value):
+                return True
         return False
 
     def disable_mfa(self, account_id: str, current_password: str, totp_code_value: str | None,
