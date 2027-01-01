@@ -53,4 +53,73 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.getByLabel('账户密码').fill(nextAdminPassword)
   await page.getByRole('button', { name: '登录' }).click()
   await expect(page.getByText(/当前账户：e2e\.admin/).first()).toBeVisible()
+
+  const finalAdminLogin = await request.post('/api/auth/login', { data: { username, password: nextAdminPassword } })
+  expect(finalAdminLogin.status()).toBe(200)
+  const adminToken = (await finalAdminLogin.json()).access_token
+  const adminHeaders = { Authorization: 'Bearer ' + adminToken }
+  const reviewerPassword = 'Reviewer-' + randomBytes(24).toString('hex')
+  const readonlyPassword = 'Readonly-' + randomBytes(24).toString('hex')
+  const reviewerCreated = await request.post('/api/admin/accounts', {
+    headers: adminHeaders,
+    data: { username: 'e2e.reviewer', password: reviewerPassword, role: 'REVIEWER' },
+  })
+  expect(reviewerCreated.status()).toBe(200)
+  const readonlyCreated = await request.post('/api/admin/accounts', {
+    headers: adminHeaders,
+    data: { username: 'e2e.readonly', password: readonlyPassword, role: 'READ_ONLY' },
+  })
+  expect(readonlyCreated.status()).toBe(200)
+  const record = await request.post('/api/v1/content/ingest', {
+    headers: adminHeaders,
+    data: { filename: 'e2e-review-record.md', content: '浏览器角色权限验收资料' },
+  })
+  expect(record.status()).toBe(200)
+  const recordId = (await record.json()).id
+  const reviewerLogin = await request.post('/api/auth/login', {
+    data: { username: 'e2e.reviewer', password: reviewerPassword },
+  })
+  expect(reviewerLogin.status()).toBe(200)
+  const reviewerToken = (await reviewerLogin.json()).access_token
+  const reviewerHeaders = { Authorization: 'Bearer ' + reviewerToken }
+  await page.getByRole('button', { name: '退出登录' }).click()
+  await page.getByLabel('账户名').fill('e2e.reviewer')
+  await page.getByLabel('账户密码').fill(reviewerPassword)
+  await page.getByRole('button', { name: '登录' }).click()
+  await expect(page.getByText(/当前账户：e2e\.reviewer/).first()).toBeVisible()
+  const reviewerIngest = await request.post('/api/v1/content/inspect', {
+    headers: reviewerHeaders,
+    data: { filename: 'reviewer-denied.md', content: '审核员不能导入' },
+  })
+  expect(reviewerIngest.status()).toBe(403)
+  const reviewerAction = await request.post('/api/v1/content/records/' + recordId + '/review', {
+    headers: reviewerHeaders,
+    data: { action: 'MARK_STRUCTURED', note: 'E2E 审核员权限检查' },
+  })
+  expect(reviewerAction.status()).toBe(200)
+
+  const reviewerAccountId = (await reviewerCreated.json()).account.id
+  const roleChanged = await request.patch('/api/admin/accounts/' + reviewerAccountId, {
+    headers: adminHeaders,
+    data: { role: 'READ_ONLY' },
+  })
+  expect(roleChanged.status()).toBe(200)
+  const reviewerRevoked = await request.get('/api/auth/me', { headers: reviewerHeaders })
+  expect(reviewerRevoked.status()).toBe(401)
+
+  const readonlyLogin = await request.post('/api/auth/login', {
+    data: { username: 'e2e.readonly', password: readonlyPassword },
+  })
+  expect(readonlyLogin.status()).toBe(200)
+  const readonlyHeaders = { Authorization: 'Bearer ' + (await readonlyLogin.json()).access_token }
+  await page.getByRole('button', { name: '退出登录' }).click()
+  await page.getByLabel('账户名').fill('e2e.readonly')
+  await page.getByLabel('账户密码').fill(readonlyPassword)
+  await page.getByRole('button', { name: '登录' }).click()
+  await expect(page.getByText(/当前账户：e2e\.readonly/).first()).toBeVisible()
+  const readonlyWrite = await request.post('/api/v1/content/inspect', {
+    headers: readonlyHeaders,
+    data: { filename: 'readonly-denied.md', content: '只读用户不能写入' },
+  })
+  expect(readonlyWrite.status()).toBe(403)
 })
