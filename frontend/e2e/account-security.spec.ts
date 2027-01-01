@@ -19,7 +19,7 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.getByLabel('账户名').fill(username)
   await page.getByLabel('账户密码').fill(adminPassword)
   await page.getByRole('button', { name: '登录' }).click()
-  await expect(page.getByText(/当前账户：e2e\.admin/).first()).toBeVisible()
+  await expect(page.getByText(/当前账户：e2e\.admin/).first().first()).toBeVisible()
 
   const secondLogin = await request.post('/api/auth/login', { data: { username, password: adminPassword } })
   expect(secondLogin.status()).toBe(200)
@@ -52,5 +52,5 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.getByLabel('账户名').fill(username)
   await page.getByLabel('账户密码').fill(nextAdminPassword)
   await page.getByRole('button', { name: '登录' }).click()
-  await expect(page.getByText(/当前账户：e2e\.admin/)).toBeVisible()
+  await expect(page.getByText(/当前账户：e2e\.admin/).first()).toBeVisible()
 })
