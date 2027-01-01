@@ -105,10 +105,11 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --silent --show-error -D /tmp/xuanjie-headers.txt http://127.0.0.1:8080/ -o /dev/null
+          cat /tmp/xuanjie-headers.txt
           grep -Eiq '^X-Content-Type-Options: nosniff' /tmp/xuanjie-headers.txt
           grep -Eiq '^X-Frame-Options: DENY' /tmp/xuanjie-headers.txt
           grep -Eiq '^Referrer-Policy: strict-origin-when-cross-origin' /tmp/xuanjie-headers.txt
-          grep -Eiq '^Permissions-Policy: camera=\\(\\), microphone=\\(\\), geolocation=\\(\\)' /tmp/xuanjie-headers.txt
+          grep -Fiq 'Permissions-Policy: camera=(), microphone=(), geolocation=()' /tmp/xuanjie-headers.txt
           grep -Eiq '^Cross-Origin-Resource-Policy: same-origin' /tmp/xuanjie-headers.txt
 
       - name: 验证写入接口认证门禁
