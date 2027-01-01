@@ -61,7 +61,7 @@ class ContentApiTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/auth/logout", headers=headers).status_code, 200)
         self.assertEqual(self.client.get("/api/auth/me", headers=headers).status_code, 401)
 
-    def test_account_password_hash_is_not_plaintext_and_login_rate_limited(self):
+    def test_account_password_hash_is_not_plaintext_and_login_rate_limited_per_source_pair(self):
         import main
         main.auth_store.create_initial_admin("rate.admin", "correct-horse-battery-3")
         with main.auth_store._connect() as conn:
@@ -69,10 +69,45 @@ class ContentApiTests(unittest.TestCase):
         self.assertTrue(stored.startswith("pbkdf2_sha256$"))
         self.assertNotIn("correct-horse-battery-3", stored)
         for _ in range(5):
-            response = self.client.post("/api/auth/login", json={"username": "rate.admin", "password": "wrong-password"})
+            response = self.client.post("/api/auth/login", headers={"X-Real-IP":"203.0.113.10"},
+                json={"username":"rate.admin","password":"wrong-password"})
             self.assertEqual(response.status_code, 401)
-        limited = self.client.post("/api/auth/login", json={"username": "rate.admin", "password": "correct-horse-battery-3"})
+        blocked = self.client.post("/api/auth/login", headers={"X-Real-IP":"203.0.113.10"},
+            json={"username":"rate.admin","password":"correct-horse-battery-3"})
+        self.assertEqual(blocked.status_code, 429)
+        # 攻击者来源的失败尝试不应锁住同一账户从其他来源的正常登录。
+        recovered = self.client.post("/api/auth/login", headers={"X-Real-IP":"198.51.100.20"},
+            json={"username":"rate.admin","password":"correct-horse-battery-3"})
+        self.assertEqual(recovered.status_code, 200)
+        with main.auth_store._connect() as conn:
+            keys = [row[0] for row in conn.execute("SELECT limit_key FROM auth_login_limits").fetchall()]
+        self.assertNotIn("203.0.113.10", str(keys))
+
+    def test_login_rate_limit_applies_to_source_across_many_usernames(self):
+        for index in range(30):
+            response = self.client.post("/api/auth/login", headers={"X-Real-IP":"192.0.2.55"},
+                json={"username":f"unknown.user{index}","password":"not-the-password"})
+            self.assertEqual(response.status_code, 401)
+        limited = self.client.post("/api/auth/login", headers={"X-Real-IP":"192.0.2.55"},
+            json={"username":"another.unknown","password":"not-the-password"})
         self.assertEqual(limited.status_code, 429)
+        other_source = self.client.post("/api/auth/login", headers={"X-Real-IP":"192.0.2.56"},
+            json={"username":"another.unknown","password":"not-the-password"})
+        self.assertEqual(other_source.status_code, 401)
+
+    def test_login_rate_limit_recovers_after_window(self):
+        import main, time
+        main.auth_store.create_initial_admin("window.admin", "correct-horse-battery-3")
+        for _ in range(5):
+            self.client.post("/api/auth/login", headers={"X-Real-IP":"203.0.113.99"},
+                json={"username":"window.admin","password":"wrong-password"})
+        identity_key, source_key = main.auth_store._rate_limit_keys("window.admin","203.0.113.99")
+        with main.auth_store._connect() as conn:
+            conn.execute("UPDATE auth_login_limits SET window_started=? WHERE limit_key IN (?,?)",
+                (int(time.time())-901, identity_key, source_key))
+        recovered = self.client.post("/api/auth/login", headers={"X-Real-IP":"203.0.113.99"},
+            json={"username":"window.admin","password":"correct-horse-battery-3"})
+        self.assertEqual(recovered.status_code, 200)
 
     def test_admin_can_create_and_disable_individual_accounts(self):
         bootstrap = self.client.post("/api/auth/bootstrap", json={"username": "owner.admin", "password": "correct-horse-battery-4"})
