@@ -227,8 +227,8 @@ class AccountAuthStore:
             conn.execute("BEGIN IMMEDIATE")
             cur = conn.execute("""UPDATE auth_accounts SET mfa_enabled=1,mfa_secret_enc=?,
                 mfa_pending_secret_enc=NULL,mfa_pending_created_at=NULL,mfa_recovery_hashes=?,
-                updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?""",
-                (row["mfa_pending_secret_enc"], json.dumps(recovery_hashes), account_id))
+                updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND mfa_enabled=0 AND mfa_pending_secret_enc=?""",
+                (row["mfa_pending_secret_enc"], json.dumps(recovery_hashes), account_id, row["mfa_pending_secret_enc"]))
             if cur.rowcount != 1:
                 raise ValueError("双重验证绑定状态已变化，请重新开始")
         return recovery_codes
