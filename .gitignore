@@ -11,3 +11,7 @@ backend/__pycache__/
 frontend/node_modules/
 frontend/dist/
 data/*.sqlite3
+
+# 数据库备份与恢复前安全副本（不得提交）
+data/backups/
+*.pre-restore-*.bak
