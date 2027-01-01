@@ -2,7 +2,7 @@
 from __future__ import annotations
 import hashlib, hmac, json, re, secrets, sqlite3, time
 from pathlib import Path
-from mfa_security import (MFAConfigurationError, decrypt_totp_secret, encrypt_totp_secret, generate_recovery_codes, generate_totp_secret, hash_recovery_code, provisioning_uri, verify_recovery_code, verify_totp)
+from mfa_security import (MFAConfigurationError, decrypt_totp_secret, encrypt_totp_secret, generate_recovery_codes, generate_totp_secret, hash_recovery_code, provisioning_uri, verify_recovery_code, verify_totp, matching_totp_step)
 
 PBKDF2_ITERATIONS = 600_000
 SESSION_TTL_SECONDS = 8 * 60 * 60
@@ -36,6 +36,7 @@ class AccountAuthStore:
                 mfa_secret_enc TEXT,
                 mfa_pending_secret_enc TEXT,
                 mfa_pending_created_at INTEGER,
+                mfa_last_totp_step INTEGER,
                 mfa_recovery_hashes TEXT NOT NULL DEFAULT '[]',
                 created_at NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
                 updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -54,7 +55,7 @@ class AccountAuthStore:
             CREATE INDEX IF NOT EXISTS idx_auth_login_limits_window ON auth_login_limits(window_started);
             """)
             account_columns = {row[1] for row in conn.execute("PRAGMA table_info(auth_accounts)")}
-            for column, definition in (("mfa_enabled", "INTEGER NOT NULL DEFAULT 0"), ("mfa_secret_enc", "TEXT"), ("mfa_pending_secret_enc", "TEXT"), ("mfa_pending_created_at", "INTEGER"), ("mfa_recovery_hashes", "TEXT NOT NULL DEFAULT '[]'")):
+            for column, definition in (("mfa_enabled", "INTEGER NOT NULL DEFAULT 0"), ("mfa_secret_enc", "TEXT"), ("mfa_pending_secret_enc", "TEXT"), ("mfa_pending_created_at", "INTEGER"), ("mfa_last_totp_step", "INTEGER"), ("mfa_recovery_hashes", "TEXT NOT NULL DEFAULT '[]'")):
                 if column not in account_columns:
                     conn.execute(f"ALTER TABLE auth_accounts ADD COLUMN {column} {definition}")
             columns = {row[1] for row in conn.execute("PRAGMA table_info(auth_sessions)")}
@@ -220,15 +221,16 @@ class AccountAuthStore:
                 conn.execute("UPDATE auth_accounts SET mfa_pending_secret_enc=NULL,mfa_pending_created_at=NULL WHERE id=?", (account_id,))
                 raise ValueError("双重验证绑定已超时，请重新开始")
             secret = decrypt_totp_secret(row["mfa_pending_secret_enc"], encryption_key)
-            if not verify_totp(secret, code):
+            accepted_step = matching_totp_step(secret, code)
+            if accepted_step is None:
                 raise PermissionError("动态验证码不正确或已过期")
             recovery_codes = generate_recovery_codes()
             recovery_hashes = [hash_recovery_code(value) for value in recovery_codes]
             conn.execute("BEGIN IMMEDIATE")
             cur = conn.execute("""UPDATE auth_accounts SET mfa_enabled=1,mfa_secret_enc=?,
-                mfa_pending_secret_enc=NULL,mfa_pending_created_at=NULL,mfa_recovery_hashes=?,
+                mfa_pending_secret_enc=NULL,mfa_pending_created_at=NULL,mfa_last_totp_step=?,mfa_recovery_hashes=?,
                 updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND mfa_enabled=0 AND mfa_pending_secret_enc=?""",
-                (row["mfa_pending_secret_enc"], json.dumps(recovery_hashes), account_id, row["mfa_pending_secret_enc"]))
+                (row["mfa_pending_secret_enc"], accepted_step, json.dumps(recovery_hashes), account_id, row["mfa_pending_secret_enc"]))
             if cur.rowcount != 1:
                 raise ValueError("双重验证绑定状态已变化，请重新开始")
         return recovery_codes
@@ -247,7 +249,7 @@ class AccountAuthStore:
     def verify_login_factor(self, account_id: str, totp_code_value: str | None,
                             recovery_code: str | None, encryption_key: str | None) -> bool:
         with self._connect() as conn:
-            row = conn.execute("SELECT mfa_enabled,mfa_secret_enc,mfa_recovery_hashes FROM auth_accounts WHERE id=? AND enabled=1", (account_id,)).fetchone()
+            row = conn.execute("SELECT mfa_enabled,mfa_secret_enc,mfa_recovery_hashes,mfa_last_totp_step FROM auth_accounts WHERE id=? AND enabled=1", (account_id,)).fetchone()
         if not row or not row["mfa_enabled"]:
             return bool(row)
         # 先尝试独立恢复码：即使加密密钥暂时不可用，用户仍可使用一次性恢复码登录并处理 MFA。
@@ -264,8 +266,15 @@ class AccountAuthStore:
                         return True
         if totp_code_value and row["mfa_secret_enc"]:
             secret = decrypt_totp_secret(row["mfa_secret_enc"], encryption_key)
-            if verify_totp(secret, totp_code_value):
-                return True
+            accepted_step = matching_totp_step(secret, totp_code_value)
+            if accepted_step is not None:
+                with self._connect() as conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    current = conn.execute("SELECT mfa_last_totp_step FROM auth_accounts WHERE id=? AND mfa_enabled=1 AND enabled=1", (account_id,)).fetchone()
+                    last_step = current["mfa_last_totp_step"] if current else None
+                    if current and (last_step is None or accepted_step > last_step):
+                        conn.execute("UPDATE auth_accounts SET mfa_last_totp_step=? WHERE id=?", (accepted_step, account_id))
+                        return True
         return False
 
     def disable_mfa(self, account_id: str, current_password: str, totp_code_value: str | None,
@@ -279,7 +288,7 @@ class AccountAuthStore:
         if not self.verify_login_factor(account_id, totp_code_value, recovery_code, encryption_key):
             raise PermissionError("动态验证码或恢复码不正确")
         with self._connect() as conn:
-            conn.execute("UPDATE auth_accounts SET mfa_enabled=0,mfa_secret_enc=NULL,mfa_pending_secret_enc=NULL,mfa_pending_created_at=NULL,mfa_recovery_hashes='[]',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?", (account_id,))
+            conn.execute("UPDATE auth_accounts SET mfa_enabled=0,mfa_secret_enc=NULL,mfa_pending_secret_enc=NULL,mfa_pending_created_at=NULL,mfa_last_totp_step=NULL,mfa_recovery_hashes='[]',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?", (account_id,))
             conn.execute("UPDATE auth_sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL", (int(time.time()), account_id))
 
     def resolve_session(self, token: str):
