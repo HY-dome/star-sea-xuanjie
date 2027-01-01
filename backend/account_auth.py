@@ -171,7 +171,6 @@ class AccountAuthStore:
         with self._connect() as conn:
             row = conn.execute('SELECT * FROM auth_accounts WHERE username=? COLLATE NOCASE', (username,)).fetchone()
         if not row or not row['enabled'] or not self._verify_password(password, row['password_hash'] if row else ''):
-            self._record_login_failure(username, source_ip)
             raise PermissionError('账户名或密码错误')
         self._clear_login_failures(username, source_ip)
         token = secrets.token_urlsafe(48)
