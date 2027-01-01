@@ -36,7 +36,12 @@ def verify_totp(secret, code, timestamp=None):
     if len(candidate)!=6 or not candidate.isdigit(): return False
     now = int(time.time()) if timestamp is None else int(timestamp)
     return any(hmac.compare_digest(totp_code(secret, now+i*30), candidate) for i in (-1,0,1))
-def generate_recovery_codes(): return [f"{secrets.token_hex(4).upper()}-{secrets.token_hex(4).upper()}" for _ in range(RECOVERY_CODE_COUNT)]
+def generate_recovery_codes():
+    codes = []
+    for _ in range(RECOVERY_CODE_COUNT):
+        value = secrets.token_hex(16).upper()
+        codes.append("-".join(value[index:index+8] for index in range(0,32,8)))
+    return codes
 def hash_recovery_code(code, salt=None):
     salt = salt or secrets.token_bytes(16)
     normalized = code.replace("-", "").strip().upper()
