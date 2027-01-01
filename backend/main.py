@@ -182,6 +182,9 @@ class AccountLoginRequest(BaseModel):
     totp_code: str | None = Field(default=None, min_length=6, max_length=6)
     recovery_code: str | None = Field(default=None, min_length=16, max_length=64)
 
+class MFASetupRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+
 class MFAConfirmRequest(BaseModel):
     code: str = Field(min_length=6, max_length=6)
 
@@ -284,14 +287,16 @@ def my_mfa_status(authorization: str = Header(default="", alias="Authorization")
     return auth_store.mfa_status(account["id"])
 
 @app.post("/api/auth/mfa/setup")
-def setup_my_mfa(authorization: str = Header(default="", alias="Authorization")):
+def setup_my_mfa(request: MFASetupRequest, authorization: str = Header(default="", alias="Authorization")):
     account = auth_store.resolve_session(_bearer_value(authorization))
     if not account:
         raise HTTPException(status_code=401, detail="登录会话无效或已过期")
     try:
-        return auth_store.begin_mfa_enrollment(account["id"], os.getenv("XUANJIE_MFA_ENCRYPTION_KEY"))
+        return auth_store.begin_mfa_enrollment(account["id"], request.current_password, os.getenv("XUANJIE_MFA_ENCRYPTION_KEY"))
     except MFAConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
     except (LookupError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
