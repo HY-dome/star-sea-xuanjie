@@ -243,6 +243,8 @@ Docker 前端 Nginx 新增 `/api/` 反向代理，转发到 Compose 内部后端
 
 ## V0.2.22 独立账户初始化
 
+当前项目版本：**V0.2.23**。V0.2.23 在账户基础上增加密码修改、管理员重置密码、登录会话列表和单会话撤销。
+
 首次部署仍需在项目根目录创建 .env（复制 .env.example），为 XUANJIE_ADMIN_TOKEN 配置至少32字符的随机引导密钥。该密钥只用于创建第一个独立管理员，不是日常登录密码。
 
 服务启动后，使用管理员引导密钥调用 POST /api/auth/bootstrap，提交 username 与 password（密码至少12位）。例如：
@@ -253,4 +255,4 @@ Docker 前端 Nginx 新增 `/api/` 反向代理，转发到 Compose 内部后端
 
 密码使用 PBKDF2-HMAC-SHA256（600,000次迭代）与随机盐哈希保存，不保存明文；服务端会话最长8小时，退出或禁用账户/变更角色会撤销会话。每个用户名连续5次登录失败后，15分钟内限制继续尝试。账户名为3至64位字母、数字、点、下划线或连字符；密码为12至256字符。系统禁止禁用或降级最后一个启用的管理员。
 
-账户系统仍需后续补充密码修改/找回流程、分布式登录限速策略与浏览器端完整 E2E 验收；不得将管理 API 暴露到公网。
+V0.2.23 新增 `GET /api/auth/sessions`、`POST /api/auth/sessions/{session_id}/revoke`、`POST /api/auth/change-password` 和管理员 `POST /api/admin/accounts/{account_id}/reset-password`。修改/重置密码会撤销账户所有现有会话；个人账户只能撤销自己的会话。仍需完成浏览器真实 E2E、分布式登录限速和 Windows 11 本机验收；不得将管理 API 暴露到公网。
