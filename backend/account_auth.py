@@ -140,29 +140,24 @@ class AccountAuthStore:
         source_material = f'source|{normalized_source}'.encode()
         return hashlib.sha256(identity_material).hexdigest(), hashlib.sha256(source_material).hexdigest()
 
-    def _rate_limited(self, username: str, source_ip: str):
+    def _register_login_attempt(self, username: str, source_ip: str):
         identity_key, source_key = self._rate_limit_keys(username, source_ip)
         now = int(time.time())
         with self._connect() as conn:
-            rows = conn.execute('SELECT scope,window_started,failures FROM auth_login_limits WHERE limit_key IN (?,?)', (identity_key, source_key)).fetchall()
-        for row in rows:
-            maximum = LOGIN_MAX_FAILURES if row['scope'] == 'identity' else LOGIN_SOURCE_MAX_FAILURES
-            if now - row['window_started'] < LOGIN_WINDOW_SECONDS and row['failures'] >= maximum:
-                return True
-        return False
-
-    def _record_login_failure(self, username: str, source_ip: str):
-        identity_key, source_key = self._rate_limit_keys(username, source_ip)
-        now = int(time.time())
-        with self._connect() as conn:
+            # 在同一 SQLite 写事务中检查并增加计数，避免并发请求绕过阈值。
             conn.execute('BEGIN IMMEDIATE')
+            rows = conn.execute('SELECT limit_key,scope,window_started,failures FROM auth_login_limits WHERE limit_key IN (?,?)', (identity_key, source_key)).fetchall()
+            for row in rows:
+                maximum = LOGIN_MAX_FAILURES if row['scope'] == 'identity' else LOGIN_SOURCE_MAX_FAILURES
+                if now - row['window_started'] < LOGIN_WINDOW_SECONDS and row['failures'] >= maximum:
+                    return True
             for key, scope in ((identity_key, 'identity'), (source_key, 'source')):
-                row = conn.execute('SELECT window_started,failures FROM auth_login_limits WHERE limit_key=?', (key,)).fetchone()
+                row = next((item for item in rows if item['limit_key'] == key), None)
                 if not row or now - row['window_started'] >= LOGIN_WINDOW_SECONDS:
                     conn.execute('INSERT OR REPLACE INTO auth_login_limits(limit_key,scope,window_started,failures) VALUES(?,?,?,1)', (key, scope, now))
                 else:
                     conn.execute('UPDATE auth_login_limits SET failures=failures+1 WHERE limit_key=?', (key,))
-
+        return False
     def _clear_login_failures(self, username: str, source_ip: str):
         identity_key, source_key = self._rate_limit_keys(username, source_ip)
         with self._connect() as conn:
@@ -171,7 +166,7 @@ class AccountAuthStore:
     def login(self, username: str, password: str, source_ip: str = 'unknown'):
         username = username.strip()
         source_ip = source_ip.strip()[:128] or 'unknown'
-        if self._rate_limited(username, source_ip):
+        if self._register_login_attempt(username, source_ip):
             raise PermissionError('登录请求过多，请稍后重试')
         with self._connect() as conn:
             row = conn.execute('SELECT * FROM auth_accounts WHERE username=? COLLATE NOCASE', (username,)).fetchone()
