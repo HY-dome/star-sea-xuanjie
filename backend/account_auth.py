@@ -49,6 +49,7 @@ class AccountAuthStore:
                 conn.execute("ALTER TABLE auth_sessions ADD COLUMN session_id TEXT")
             conn.execute("UPDATE auth_sessions SET session_id=substr(token_hash,1,32) WHERE session_id IS NULL OR session_id='' ")
             conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_sessions_session_id ON auth_sessions(session_id)")
+            conn.execute("DELETE FROM auth_sessions WHERE (expires_at < CAST(strftime('%s','now') AS INTEGER)-2592000) OR (revoked_at IS NOT NULL AND revoked_at < CAST(strftime('%s','now') AS INTEGER)-2592000)")
 
     @staticmethod
     def _password_hash(password: str, salt: bytes | None = None) -> str:
@@ -164,7 +165,7 @@ class AccountAuthStore:
 
     def list_sessions(self, account_id: str):
         with self._connect() as conn:
-            rows = conn.execute("SELECT session_id,created_at,expires_at,revoked_at FROM auth_sessions WHERE account_id=? ORDER BY created_at DESC", (account_id,)).fetchall()
+            rows = conn.execute("SELECT session_id,created_at,expires_at,revoked_at FROM auth_sessions WHERE account_id=? ORDER BY created_at DESC LIMIT 100", (account_id,)).fetchall()
         return [dict(row) for row in rows]
 
     def revoke_session_by_id(self, account_id: str, session_id: str):
