@@ -16,7 +16,7 @@ export default function App(){
  const activeLayer=useMemo(()=>layers.find(x=>x[0]===layer),[layer])
  return <main className="app-shell">
   <header className="topbar"><div className="brand"><div className="brand-mark"><Orbit size={22}/></div><div><b>星海玄界</b><small>{zhCN.app.subtitle}</small></div></div>
-   <div className="top-status"><span className="live-dot"/> {zhCN.app.online} <span className="build">开发版 0.2.17</span></div><button className="icon-btn" title={zhCN.app.settings}><Settings2 size={18}/></button>
+   <div className="top-status"><span className="live-dot"/> {zhCN.app.online} <span className="build">开发版 0.2.23</span></div><button className="icon-btn" title={zhCN.app.settings}><Settings2 size={18}/></button>
   </header>
   <section className="workspace">
    <aside className="sidebar">
