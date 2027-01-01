@@ -41,9 +41,6 @@ class AccountAuthStore:
                 created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER
             );
             CREATE INDEX IF NOT EXISTS idx_auth_sessions_account ON auth_sessions(account_id);
-            CREATE TABLE IF NOT EXISTS auth_login_attempts (
-                username_key TEXT PRIMARY KEY, window_started INTEGER NOT NULL, failures INTEGER NOT NULL
-            );
             CREATE TABLE IF NOT EXISTS auth_login_limits (
                 limit_key TEXT PRIMARY KEY, scope TEXT NOT NULL CHECK(scope IN ('identity','source')),
                 window_started INTEGER NOT NULL, failures INTEGER NOT NULL
@@ -53,6 +50,8 @@ class AccountAuthStore:
             columns = {row[1] for row in conn.execute("PRAGMA table_info(auth_sessions)")}
             if "session_id" not in columns:
                 conn.execute("ALTER TABLE auth_sessions ADD COLUMN session_id TEXT")
+            conn.execute("DROP TABLE IF EXISTS auth_login_attempts")
+            conn.execute("DELETE FROM auth_login_limits WHERE window_started < CAST(strftime('%s','now') AS INTEGER)-2592000")
             conn.execute("UPDATE auth_sessions SET session_id=substr(token_hash,1,32) WHERE session_id IS NULL OR session_id='' ")
             conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_sessions_session_id ON auth_sessions(session_id)")
             conn.execute("DELETE FROM auth_sessions WHERE (expires_at < CAST(strftime('%s','now') AS INTEGER)-2592000) OR (revoked_at IS NOT NULL AND revoked_at < CAST(strftime('%s','now') AS INTEGER)-2592000)")
