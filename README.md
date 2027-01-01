@@ -241,9 +241,19 @@ Docker 前端 Nginx 新增 `/api/` 反向代理，转发到 Compose 内部后端
 详细开发与验收记录见 `docs/V0.2.17开发与验收报告.md`。
 
 
+## V0.2.24 SQLite 备份恢复与安全验收
+
+- SQLite 在线备份使用官方 Backup API 创建一致性快照；备份目标存在时拒绝覆盖。
+- 数据库校验同时检查 integrity_check 与 foreign_key_check。
+- 恢复前先验证备份并自动创建恢复前安全副本，使用临时快照和原子替换恢复。
+- 恢复前必须停止 Docker Compose 服务；恢复后重新启动并执行完整性检查。
+- 新增 Windows PowerShell、Linux/macOS 操作说明：[SQLite数据库备份与恢复操作手册](docs/SQLite数据库备份与恢复操作手册.md)。
+- GitHub Actions 第133次运行：后端77项测试、前端构建、Docker/Compose、Chromium E2E 和 SQLite 备份恢复演练全部通过。
+- 验收报告：[V0.2.24 SQLite备份恢复与安全验收报告](docs/V0.2.24SQLite备份恢复与安全验收报告.md)；[CI记录](https://github.com/HY-dome/star-sea-xuanjie/actions/runs/53110751807)。
+
 ## V0.2.23 账户密码与会话管理
 
-当前版本：**V0.2.23**。在 V0.2.22 独立账户基础上，新增账户自助修改密码、管理员重置成员密码、查看个人登录会话和单独撤销某一会话。修改或重置密码会撤销该账户全部已有会话；普通账户只能撤销自己的会话。后端自动化测试72项通过，前端 npm ci 构建和 Docker 构建成功；Chromium 真实浏览器 E2E 1项通过，覆盖账户登录、会话撤销、账户创建、密码重置与自助改密。最终验收：第119次 CI 记录：[GitHub Actions](https://github.com/HY-dome/star-sea-xuanjie/actions/runs/53110137313)。开发报告：[V0.2.23账户密码与会话管理开发报告](docs/V0.2.23账户密码与会话管理开发报告.md)。
+当前版本：**V0.2.24**。在 V0.2.22 独立账户基础上，新增账户自助修改密码、管理员重置成员密码、查看个人登录会话和单独撤销某一会话。修改或重置密码会撤销该账户全部已有会话；普通账户只能撤销自己的会话。后端自动化测试72项通过，前端 npm ci 构建和 Docker 构建成功；Chromium 真实浏览器 E2E 1项通过，覆盖账户登录、会话撤销、账户创建、密码重置与自助改密。最终验收：第119次 CI 记录：[GitHub Actions](https://github.com/HY-dome/star-sea-xuanjie/actions/runs/53110137313)。开发报告：[V0.2.23账户密码与会话管理开发报告](docs/V0.2.23账户密码与会话管理开发报告.md)。
 
 ## V0.2.22 独立账户初始化
 
