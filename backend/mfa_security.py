@@ -31,11 +31,18 @@ def totp_code(secret, timestamp=None):
     offset = digest[-1] & 15
     binary = struct.unpack(">I", digest[offset:offset+4])[0] & 0x7fffffff
     return str(binary % (10**TOTP_DIGITS)).zfill(TOTP_DIGITS)
-def verify_totp(secret, code, timestamp=None):
+def matching_totp_step(secret, code, timestamp=None):
     candidate = str(code).strip()
-    if len(candidate)!=6 or not candidate.isdigit(): return False
+    if len(candidate)!=6 or not candidate.isdigit(): return None
     now = int(time.time()) if timestamp is None else int(timestamp)
-    return any(hmac.compare_digest(totp_code(secret, now+i*30), candidate) for i in (-1,0,1))
+    current_step = now // TOTP_PERIOD_SECONDS
+    matches = [step for step in (current_step-1,current_step,current_step+1)
+        if hmac.compare_digest(totp_code(secret, step*TOTP_PERIOD_SECONDS), candidate)]
+    return max(matches) if matches else None
+
+
+def verify_totp(secret, code, timestamp=None):
+    return matching_totp_step(secret, code, timestamp) is not None
 def generate_recovery_codes():
     codes = []
     for _ in range(RECOVERY_CODE_COUNT):
