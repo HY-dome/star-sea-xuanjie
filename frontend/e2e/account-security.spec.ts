@@ -26,7 +26,7 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   const secondToken = (await secondLogin.json()).access_token
   await page.getByRole('button', { name: '查看我的登录设备' }).click()
   await expect(page.getByText('其他会话')).toBeVisible()
-  await page.getByRole('button', { name: '撤销此会话' }).click()
+  await page.locator('.admin-history-item').filter({ hasText: '其他会话' }).getByRole('button', { name: '撤销此会话' }).click()
   const revokedSession = await request.get('/api/auth/me', { headers: { Authorization: 'Bearer ' + secondToken } })
   expect(revokedSession.status()).toBe(401)
 
