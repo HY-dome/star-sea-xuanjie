@@ -50,7 +50,7 @@ class ContentApiTests(unittest.TestCase):
 
 
     def test_totp_mfa_enrollment_login_and_one_time_recovery_codes(self):
-        import main
+        import main, time
         from mfa_security import totp_code
         bootstrap = self.client.post("/api/auth/bootstrap", json={"username":"mfa.admin","password":"correct-horse-battery-mfa"})
         self.assertEqual(bootstrap.status_code, 200)
