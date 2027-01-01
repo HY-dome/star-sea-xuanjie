@@ -53,8 +53,18 @@ jobs:
         with:
           node-version: "22"
 
-      - name: 安装前端依赖
-        run: npm install --no-audit --no-fund
+      - name: 生成并验证 npm 锁文件
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --no-audit --no-fund
+
+      - name: 保存生成的 npm 锁文件
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-package-lock
+          path: frontend/package-lock.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: TypeScript 与 Vite 构建
         run: npm run build
