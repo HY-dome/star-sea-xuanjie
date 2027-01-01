@@ -35,6 +35,7 @@ class AccountAuthStore:
                 mfa_enabled INTEGER NOT NULL DEFAULT 0,
                 mfa_secret_enc TEXT,
                 mfa_pending_secret_enc TEXT,
+                mfa_pending_created_at INTEGER,
                 mfa_recovery_hashes TEXT NOT NULL DEFAULT '[]',
                 created_at NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
                 updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -53,7 +54,7 @@ class AccountAuthStore:
             CREATE INDEX IF NOT EXISTS idx_auth_login_limits_window ON auth_login_limits(window_started);
             """)
             account_columns = {row[1] for row in conn.execute("PRAGMA table_info(auth_accounts)")}
-            for column, definition in (("mfa_enabled", "INTEGER NOT NULL DEFAULT 0"), ("mfa_secret_enc", "TEXT"), ("mfa_pending_secret_enc", "TEXT"), ("mfa_recovery_hashes", "TEXT NOT NULL DEFAULT '[]'")):
+            for column, definition in (("mfa_enabled", "INTEGER NOT NULL DEFAULT 0"), ("mfa_secret_enc", "TEXT"), ("mfa_pending_secret_enc", "TEXT"), ("mfa_pending_created_at", "INTEGER"), ("mfa_recovery_hashes", "TEXT NOT NULL DEFAULT '[]'")):
                 if column not in account_columns:
                     conn.execute(f"ALTER TABLE auth_accounts ADD COLUMN {column} {definition}")
             columns = {row[1] for row in conn.execute("PRAGMA table_info(auth_sessions)")}
@@ -189,40 +190,47 @@ class AccountAuthStore:
             conn.execute('INSERT INTO auth_sessions(token_hash,session_id,account_id,created_at,expires_at) VALUES(?,?,?,?,?)', (hashlib.sha256(token.encode()).hexdigest(), secrets.token_hex(16), row['id'], now, now+SESSION_TTL_SECONDS))
         return token, self.get_account(row['id']), now+SESSION_TTL_SECONDS
 
-    def begin_mfa_enrollment(self, account_id: str, encryption_key: str):
+    def begin_mfa_enrollment(self, account_id: str, current_password: str, encryption_key: str):
         account = self.get_account(account_id)
         if not account:
             raise LookupError("账户不存在")
         with self._connect() as conn:
-            row = conn.execute("SELECT mfa_enabled FROM auth_accounts WHERE id=?", (account_id,)).fetchone()
+            row = conn.execute("SELECT mfa_enabled,password_hash FROM auth_accounts WHERE id=?", (account_id,)).fetchone()
+            if not self._verify_password(current_password, row["password_hash"]):
+                raise PermissionError("当前密码不正确")
             if row["mfa_enabled"]:
                 raise ValueError("该账户已经启用双重验证")
         secret = generate_totp_secret()
         encrypted = encrypt_totp_secret(secret, encryption_key)
         with self._connect() as conn:
-            conn.execute("UPDATE auth_accounts SET mfa_pending_secret_enc=? WHERE id=? AND mfa_enabled=0",
-                         (encrypted, account_id))
+            conn.execute("UPDATE auth_accounts SET mfa_pending_secret_enc=?,mfa_pending_created_at=? WHERE id=? AND mfa_enabled=0",
+                         (encrypted, int(time.time()), account_id))
         return {"secret": secret, "otpauth_uri": provisioning_uri(secret, account["username"])}
 
     def confirm_mfa_enrollment(self, account_id: str, code: str, encryption_key: str):
         with self._connect() as conn:
-            row = conn.execute("SELECT mfa_pending_secret_enc,mfa_enabled FROM auth_accounts WHERE id=?", (account_id,)).fetchone()
+            row = conn.execute("SELECT mfa_pending_secret_enc,mfa_pending_created_at,mfa_enabled FROM auth_accounts WHERE id=?", (account_id,)).fetchone()
             if not row:
                 raise LookupError("账户不存在")
             if row["mfa_enabled"]:
                 raise ValueError("该账户已经启用双重验证")
             if not row["mfa_pending_secret_enc"]:
                 raise ValueError("请先开始双重验证绑定")
+            if not row["mfa_pending_created_at"] or int(time.time())-row["mfa_pending_created_at"] > 600:
+                conn.execute("UPDATE auth_accounts SET mfa_pending_secret_enc=NULL,mfa_pending_created_at=NULL WHERE id=?", (account_id,))
+                raise ValueError("双重验证绑定已超时，请重新开始")
             secret = decrypt_totp_secret(row["mfa_pending_secret_enc"], encryption_key)
             if not verify_totp(secret, code):
                 raise PermissionError("动态验证码不正确或已过期")
             recovery_codes = generate_recovery_codes()
             recovery_hashes = [hash_recovery_code(value) for value in recovery_codes]
             conn.execute("BEGIN IMMEDIATE")
-            conn.execute("""UPDATE auth_accounts SET mfa_enabled=1,mfa_secret_enc=?,
-                mfa_pending_secret_enc=NULL,mfa_recovery_hashes=?,
+            cur = conn.execute("""UPDATE auth_accounts SET mfa_enabled=1,mfa_secret_enc=?,
+                mfa_pending_secret_enc=NULL,mfa_pending_created_at=NULL,mfa_recovery_hashes=?,
                 updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?""",
                 (row["mfa_pending_secret_enc"], json.dumps(recovery_hashes), account_id))
+            if cur.rowcount != 1:
+                raise ValueError("双重验证绑定状态已变化，请重新开始")
         return recovery_codes
 
     def mfa_status(self, account_id: str):
@@ -271,7 +279,7 @@ class AccountAuthStore:
         if not self.verify_login_factor(account_id, totp_code_value, recovery_code, encryption_key):
             raise PermissionError("动态验证码或恢复码不正确")
         with self._connect() as conn:
-            conn.execute("UPDATE auth_accounts SET mfa_enabled=0,mfa_secret_enc=NULL,mfa_pending_secret_enc=NULL,mfa_recovery_hashes='[]',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?", (account_id,))
+            conn.execute("UPDATE auth_accounts SET mfa_enabled=0,mfa_secret_enc=NULL,mfa_pending_secret_enc=NULL,mfa_pending_created_at=NULL,mfa_recovery_hashes='[]',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?", (account_id,))
             conn.execute("UPDATE auth_sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL", (int(time.time()), account_id))
 
     def resolve_session(self, token: str):
