@@ -80,7 +80,7 @@ async def protect_api_writes(request, call_next):
             response = JSONResponse(status_code=503, content={"detail": "尚未配置管理员引导密钥，账户系统无法初始化"})
         else:
             response = JSONResponse(status_code=401, content={"detail": "需要有效的身份认证凭据"})
-    elif request.url.path in {"/api/auth/verify", "/api/auth/logout"}:
+    elif request.url.path in {"/api/auth/verify", "/api/auth/logout", "/api/auth/change-password"} or (request.url.path.startswith("/api/auth/sessions/") and request.url.path.endswith("/revoke")):
         response = await call_next(request)
     elif not _role_can_write(role, request.method, request.url.path):
         response = JSONResponse(status_code=403, content={"detail": "当前账户角色无权执行此操作"})
@@ -186,6 +186,13 @@ class AccountUpdateRequest(BaseModel):
     role: str | None = Field(default=None, pattern="^(ADMIN|EDITOR|REVIEWER|READ_ONLY)$")
     enabled: bool | None = None
 
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=12, max_length=256)
+
+class PasswordResetRequest(BaseModel):
+    new_password: str = Field(min_length=12, max_length=256)
+
 def _bearer_value(authorization: str) -> str:
     scheme, _, supplied = authorization.partition(" ")
     return supplied if scheme.lower() == "bearer" else ""
@@ -221,6 +228,38 @@ def logout_account(authorization: str = Header(default="", alias="Authorization"
         raise HTTPException(status_code=401, detail="会话无效或已经退出")
     return {"logged_out": True}
 
+@app.get("/api/auth/sessions")
+def list_my_sessions(authorization: str = Header(default="", alias="Authorization")):
+    account = auth_store.resolve_session(_bearer_value(authorization))
+    if not account:
+        raise HTTPException(status_code=401, detail="登录会话无效或已过期")
+    current_digest = __import__("hashlib").sha256(_bearer_value(authorization).encode()).hexdigest()
+    with auth_store._connect() as conn:
+        current = conn.execute("SELECT session_id FROM auth_sessions WHERE token_hash=?", (current_digest,)).fetchone()
+    return {"items": auth_store.list_sessions(account["id"]), "current_session_id": current["session_id"] if current else None}
+
+@app.post("/api/auth/sessions/{session_id}/revoke")
+def revoke_my_session(session_id: str, authorization: str = Header(default="", alias="Authorization")):
+    account = auth_store.resolve_session(_bearer_value(authorization))
+    if not account:
+        raise HTTPException(status_code=401, detail="登录会话无效或已过期")
+    if not auth_store.revoke_session_by_id(account["id"], session_id):
+        raise HTTPException(status_code=404, detail="会话不存在或已经撤销")
+    return {"revoked": True}
+
+@app.post("/api/auth/change-password")
+def change_my_password(request: PasswordChangeRequest, authorization: str = Header(default="", alias="Authorization")):
+    account = auth_store.resolve_session(_bearer_value(authorization))
+    if not account:
+        raise HTTPException(status_code=401, detail="登录会话无效或已过期")
+    try:
+        auth_store.change_password(account["id"], request.current_password, request.new_password)
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"changed": True, "sessions_revoked": True}
+
 @app.get("/api/admin/accounts")
 def list_accounts(authorization: str = Header(default="", alias="Authorization")):
     _require_admin_token(authorization)
@@ -234,6 +273,18 @@ def create_account(request: AccountCreateRequest, authorization: str = Header(de
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"created": True, "account": account}
+
+@app.post("/api/admin/accounts/{account_id}/reset-password")
+def reset_account_password(account_id: str, request: PasswordResetRequest,
+                           authorization: str = Header(default="", alias="Authorization")):
+    _require_admin_token(authorization)
+    try:
+        auth_store.admin_reset_password(account_id, request.new_password)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"reset": True, "sessions_revoked": True}
 
 @app.patch("/api/admin/accounts/{account_id}")
 def update_account(account_id: str, request: AccountUpdateRequest,
