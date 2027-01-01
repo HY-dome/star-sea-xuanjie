@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from account_auth import AccountAuthStore
+from mfa_security import MFAConfigurationError
 
 from content_ingest import ContentStore, inspect_content, load_manifest, validate_manifest
 
@@ -80,7 +81,7 @@ async def protect_api_writes(request, call_next):
             response = JSONResponse(status_code=503, content={"detail": "尚未配置管理员引导密钥，账户系统无法初始化"})
         else:
             response = JSONResponse(status_code=401, content={"detail": "需要有效的身份认证凭据"})
-    elif request.url.path in {"/api/auth/verify", "/api/auth/logout", "/api/auth/change-password"} or (request.url.path.startswith("/api/auth/sessions/") and request.url.path.endswith("/revoke")):
+    elif request.url.path in {"/api/auth/verify", "/api/auth/logout", "/api/auth/change-password", "/api/auth/mfa/setup", "/api/auth/mfa/confirm", "/api/auth/mfa/disable"} or (request.url.path.startswith("/api/auth/sessions/") and request.url.path.endswith("/revoke")):
         response = await call_next(request)
     elif not _role_can_write(role, request.method, request.url.path):
         response = JSONResponse(status_code=403, content={"detail": "当前账户角色无权执行此操作"})
@@ -178,6 +179,16 @@ class AccountBootstrapRequest(BaseModel):
 class AccountLoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=256)
+    totp_code: str | None = Field(default=None, min_length=6, max_length=6)
+    recovery_code: str | None = Field(default=None, min_length=16, max_length=64)
+
+class MFAConfirmRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=6)
+
+class MFADisableRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    totp_code: str | None = Field(default=None, min_length=6, max_length=6)
+    recovery_code: str | None = Field(default=None, min_length=16, max_length=64)
 
 class AccountCreateRequest(AccountBootstrapRequest):
     role: str = Field(default="READ_ONLY", pattern="^(ADMIN|EDITOR|REVIEWER|READ_ONLY)$")
@@ -210,7 +221,9 @@ def login_account(request: AccountLoginRequest, http_request: Request):
     # Nginx 覆盖 X-Real-IP；Compose 后端仅绑定本机回环地址。
     source_ip = http_request.headers.get("x-real-ip") or (http_request.client.host if http_request.client else "unknown")
     try:
-        token, account, expires_at = auth_store.login(request.username, request.password, source_ip)
+        token, account, expires_at = auth_store.login(request.username, request.password, source_ip, request.totp_code, request.recovery_code, os.getenv('XUANJIE_MFA_ENCRYPTION_KEY'))
+    except MFAConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except PermissionError as exc:
         status = 429 if "过多" in str(exc) else 401
         raise HTTPException(status_code=status, detail=str(exc)) from exc
@@ -261,6 +274,56 @@ def change_my_password(request: PasswordChangeRequest, authorization: str = Head
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"changed": True, "sessions_revoked": True}
+
+
+@app.get("/api/auth/mfa/status")
+def my_mfa_status(authorization: str = Header(default="", alias="Authorization")):
+    account = auth_store.resolve_session(_bearer_value(authorization))
+    if not account:
+        raise HTTPException(status_code=401, detail="登录会话无效或已过期")
+    return auth_store.mfa_status(account["id"])
+
+@app.post("/api/auth/mfa/setup")
+def setup_my_mfa(authorization: str = Header(default="", alias="Authorization")):
+    account = auth_store.resolve_session(_bearer_value(authorization))
+    if not account:
+        raise HTTPException(status_code=401, detail="登录会话无效或已过期")
+    try:
+        return auth_store.begin_mfa_enrollment(account["id"], os.getenv("XUANJIE_MFA_ENCRYPTION_KEY"))
+    except MFAConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (LookupError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+@app.post("/api/auth/mfa/confirm")
+def confirm_my_mfa(request: MFAConfirmRequest, authorization: str = Header(default="", alias="Authorization")):
+    account = auth_store.resolve_session(_bearer_value(authorization))
+    if not account:
+        raise HTTPException(status_code=401, detail="登录会话无效或已过期")
+    try:
+        codes = auth_store.confirm_mfa_enrollment(account["id"], request.code, os.getenv("XUANJIE_MFA_ENCRYPTION_KEY"))
+    except MFAConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except (LookupError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"enabled": True, "recovery_codes": codes, "warning": "恢复码仅显示这一次，请立即保存到密码管理器或离线安全位置。"}
+
+@app.post("/api/auth/mfa/disable")
+def disable_my_mfa(request: MFADisableRequest, authorization: str = Header(default="", alias="Authorization")):
+    account = auth_store.resolve_session(_bearer_value(authorization))
+    if not account:
+        raise HTTPException(status_code=401, detail="登录会话无效或已过期")
+    try:
+        auth_store.disable_mfa(account["id"], request.current_password, request.totp_code, request.recovery_code, os.getenv("XUANJIE_MFA_ENCRYPTION_KEY"))
+    except MFAConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"disabled": True, "sessions_revoked": True}
 
 @app.get("/api/admin/accounts")
 def list_accounts(authorization: str = Header(default="", alias="Authorization")):
