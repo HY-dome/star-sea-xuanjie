@@ -83,6 +83,23 @@ class ContentApiTests(unittest.TestCase):
             keys = [row[0] for row in conn.execute("SELECT limit_key FROM auth_login_limits").fetchall()]
         self.assertNotIn("203.0.113.10", str(keys))
 
+    def test_login_rate_limit_is_atomic_under_concurrent_failures(self):
+        import main
+        from concurrent.futures import ThreadPoolExecutor
+        def attempt(_):
+            try:
+                main.auth_store.login('missing.concurrent', 'bad-password', '203.0.113.77')
+                return 'unexpected-success'
+            except PermissionError as exc:
+                return str(exc)
+        with ThreadPoolExecutor(max_workers=10) as pool:
+            results = list(pool.map(attempt, range(10)))
+        self.assertEqual(results.count('账户名或密码错误'), 5)
+        self.assertEqual(results.count('登录请求过多，请稍后重试'), 5)
+        identity_key, source_key = main.auth_store._rate_limit_keys('missing.concurrent', '203.0.113.77')
+        with main.auth_store._connect() as conn:
+            rows = conn.execute('SELECT limit_key,failures FROM auth_login_limits WHERE limit_key IN (?,?)', (identity_key, source_key)).fetchall()
+        self.assertEqual({row['limit_key']: row['failures'] for row in rows}, {identity_key: 5, source_key: 5})
     def test_login_rate_limit_applies_to_source_across_many_usernames(self):
         for index in range(30):
             response = self.client.post("/api/auth/login", headers={"X-Real-IP":"192.0.2.55"},
