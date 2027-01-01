@@ -16,7 +16,7 @@ class ContentApiTests(unittest.TestCase):
         import main
         self.temp_dir = tempfile.TemporaryDirectory()
         self.previous_role_tokens = {key: os.environ.get(key) for key in (
-            "XUANJIE_ADMIN_TOKEN", "XUANJIE_EDITOR_TOKEN", "XUANJIE_REVIEWER_TOKEN", "XUANJIE_READONLY_TOKEN"
+            "XUANJIE_ADMIN_TOKEN", "XUANJIE_EDITOR_TOKEN", "XUANJIE_REVIEWER_TOKEN", "XUANJIE_READONLY_TOKEN", "XUANJIE_MFA_ENCRYPTION_KEY"
         )}
         self.test_admin_token = "test-admin-token-" + ("x" * 40)
         self.test_editor_token = "test-editor-token-" + ("x" * 40)
@@ -26,6 +26,9 @@ class ContentApiTests(unittest.TestCase):
         os.environ["XUANJIE_EDITOR_TOKEN"] = self.test_editor_token
         os.environ["XUANJIE_REVIEWER_TOKEN"] = self.test_reviewer_token
         os.environ["XUANJIE_READONLY_TOKEN"] = self.test_readonly_token
+        import base64
+        self.test_mfa_key = base64.urlsafe_b64encode(b"0123456789abcdef0123456789abcdef").decode("ascii")
+        os.environ["XUANJIE_MFA_ENCRYPTION_KEY"] = self.test_mfa_key
         self.previous_auth_store = main.auth_store
         main.content_store = main.ContentStore(Path(self.temp_dir.name) / "api-test.sqlite3")
         from account_auth import AccountAuthStore
@@ -44,6 +47,67 @@ class ContentApiTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
 
+
+
+    def test_totp_mfa_enrollment_login_and_one_time_recovery_codes(self):
+        import main
+        from mfa_security import totp_code
+        bootstrap = self.client.post("/api/auth/bootstrap", json={"username":"mfa.admin","password":"correct-horse-battery-mfa"})
+        self.assertEqual(bootstrap.status_code, 200)
+        login = self.client.post("/api/auth/login", json={"username":"mfa.admin","password":"correct-horse-battery-mfa"}).json()
+        headers = {"Authorization":"Bearer "+login["access_token"]}
+        setup = self.client.post("/api/auth/mfa/setup", headers=headers)
+        self.assertEqual(setup.status_code, 200)
+        secret = setup.json()["secret"]
+        self.assertIn("otpauth://totp/", setup.json()["otpauth_uri"])
+        bad_confirm = self.client.post("/api/auth/mfa/confirm", headers=headers, json={"code":"000000"})
+        self.assertEqual(bad_confirm.status_code, 401)
+        confirmed = self.client.post("/api/auth/mfa/confirm", headers=headers, json={"code":totp_code(secret)})
+        self.assertEqual(confirmed.status_code, 200)
+        codes = confirmed.json()["recovery_codes"]
+        self.assertEqual(len(codes), 10)
+        self.assertEqual(len(codes[0].replace("-","")), 32)
+        with main.auth_store._connect() as conn:
+            stored = conn.execute("SELECT mfa_secret_enc,mfa_recovery_hashes,mfa_enabled FROM auth_accounts WHERE username='mfa.admin'").fetchone()
+        self.assertTrue(stored["mfa_enabled"])
+        self.assertNotIn(secret, stored["mfa_secret_enc"])
+        self.assertNotIn(codes[0], stored["mfa_recovery_hashes"])
+        self.assertEqual(self.client.post("/api/auth/logout", headers=headers).status_code, 200)
+        no_factor = self.client.post("/api/auth/login", json={"username":"mfa.admin","password":"correct-horse-battery-mfa"})
+        self.assertEqual(no_factor.status_code, 401)
+        valid_totp = self.client.post("/api/auth/login", json={"username":"mfa.admin","password":"correct-horse-battery-mfa","totp_code":totp_code(secret)})
+        self.assertEqual(valid_totp.status_code, 200)
+        self.client.post("/api/auth/logout", headers={"Authorization":"Bearer "+valid_totp.json()["access_token"]})
+        recovery_login = self.client.post("/api/auth/login", json={"username":"mfa.admin","password":"correct-horse-battery-mfa","recovery_code":codes[0]})
+        self.assertEqual(recovery_login.status_code, 200)
+        reused = self.client.post("/api/auth/login", json={"username":"mfa.admin","password":"correct-horse-battery-mfa","recovery_code":codes[0]})
+        self.assertEqual(reused.status_code, 401)
+        self.assertEqual(main.auth_store.mfa_status(bootstrap.json()["account"]["id"])["recovery_codes_remaining"], 9)
+
+    def test_mfa_can_be_disabled_only_with_password_and_second_factor(self):
+        import main
+        from mfa_security import totp_code
+        self.client.post("/api/auth/bootstrap", json={"username":"mfa.disable","password":"correct-horse-battery-disable"})
+        login = self.client.post("/api/auth/login", json={"username":"mfa.disable","password":"correct-horse-battery-disable"}).json()
+        headers = {"Authorization":"Bearer "+login["access_token"]}
+        setup = self.client.post("/api/auth/mfa/setup", headers=headers).json()
+        self.assertEqual(self.client.post("/api/auth/mfa/confirm", headers=headers, json={"code":totp_code(setup["secret"])}).status_code, 200)
+        denied = self.client.post("/api/auth/mfa/disable", headers=headers, json={"current_password":"wrong-password","totp_code":totp_code(setup["secret"])})
+        self.assertEqual(denied.status_code, 401)
+        disabled = self.client.post("/api/auth/mfa/disable", headers=headers, json={"current_password":"correct-horse-battery-disable","totp_code":totp_code(setup["secret"])})
+        self.assertEqual(disabled.status_code, 200)
+        self.assertEqual(self.client.get("/api/auth/me", headers=headers).status_code, 401)
+        self.assertFalse(main.auth_store.mfa_status(login["account"]["id"])["enabled"])
+
+    def test_mfa_setup_fails_closed_without_encryption_key(self):
+        self.client.post("/api/auth/bootstrap", json={"username":"mfa.nokey","password":"correct-horse-battery-nokey"})
+        login = self.client.post("/api/auth/login", json={"username":"mfa.nokey","password":"correct-horse-battery-nokey"}).json()
+        os.environ.pop("XUANJIE_MFA_ENCRYPTION_KEY", None)
+        try:
+            response = self.client.post("/api/auth/mfa/setup", headers={"Authorization":"Bearer "+login["access_token"]})
+            self.assertEqual(response.status_code, 503)
+        finally:
+            os.environ["XUANJIE_MFA_ENCRYPTION_KEY"] = self.test_mfa_key
 
     def test_account_bootstrap_login_me_logout_and_session_revocation(self):
         bootstrap = self.client.post("/api/auth/bootstrap", json={"username": "root.admin", "password": "correct-horse-battery-1"})
