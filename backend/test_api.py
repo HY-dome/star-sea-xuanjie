@@ -59,7 +59,7 @@ class ContentApiTests(unittest.TestCase):
         self.assertEqual(bootstrap.status_code, 200)
         login = self.client.post("/api/auth/login", json={"username":"mfa.admin","password":"correct-horse-battery-mfa"}).json()
         headers = {"Authorization":"Bearer "+login["access_token"]}
-        setup = self.client.post("/api/auth/mfa/setup", headers=headers)
+        setup = self.client.post("/api/auth/mfa/setup", headers=headers, json={"current_password":"correct-horse-battery-mfa"})
         self.assertEqual(setup.status_code, 200)
         secret = setup.json()["secret"]
         self.assertIn("otpauth://totp/", setup.json()["otpauth_uri"])
@@ -93,7 +93,7 @@ class ContentApiTests(unittest.TestCase):
         self.client.post("/api/auth/bootstrap", json={"username":"mfa.disable","password":"correct-horse-battery-disable"})
         login = self.client.post("/api/auth/login", json={"username":"mfa.disable","password":"correct-horse-battery-disable"}).json()
         headers = {"Authorization":"Bearer "+login["access_token"]}
-        setup = self.client.post("/api/auth/mfa/setup", headers=headers).json()
+        setup = self.client.post("/api/auth/mfa/setup", headers=headers, json={"current_password":"correct-horse-battery-disable"}).json()
         self.assertEqual(self.client.post("/api/auth/mfa/confirm", headers=headers, json={"code":totp_code(setup["secret"])}).status_code, 200)
         denied = self.client.post("/api/auth/mfa/disable", headers=headers, json={"current_password":"wrong-password","totp_code":totp_code(setup["secret"])})
         self.assertEqual(denied.status_code, 401)
@@ -107,7 +107,7 @@ class ContentApiTests(unittest.TestCase):
         login = self.client.post("/api/auth/login", json={"username":"mfa.nokey","password":"correct-horse-battery-nokey"}).json()
         os.environ.pop("XUANJIE_MFA_ENCRYPTION_KEY", None)
         try:
-            response = self.client.post("/api/auth/mfa/setup", headers={"Authorization":"Bearer "+login["access_token"]})
+            response = self.client.post("/api/auth/mfa/setup", headers={"Authorization":"Bearer "+login["access_token"]}, json={"current_password":"correct-horse-battery-nokey"})
             self.assertEqual(response.status_code, 503)
         finally:
             os.environ["XUANJIE_MFA_ENCRYPTION_KEY"] = self.test_mfa_key
