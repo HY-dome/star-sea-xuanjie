@@ -35,6 +35,7 @@ class AccountAuthStore:
             );
             CREATE TABLE IF NOT EXISTS auth_sessions (
                 token_hash TEXT PRIMARY KEY,
+                session_id TEXT,
                 account_id TEXT NOT NULL REFERENCES auth_accounts(id) ON DELETE CASCADE,
                 created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER
             );
@@ -43,6 +44,11 @@ class AccountAuthStore:
                 username_key TEXT PRIMARY KEY, window_started INTEGER NOT NULL, failures INTEGER NOT NULL
             );
             """)
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(auth_sessions)")}
+            if "session_id" not in columns:
+                conn.execute("ALTER TABLE auth_sessions ADD COLUMN session_id TEXT")
+            conn.execute("UPDATE auth_sessions SET session_id=substr(token_hash,1,32) WHERE session_id IS NULL OR session_id='' ")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_sessions_session_id ON auth_sessions(session_id)")
 
     @staticmethod
     def _password_hash(password: str, salt: bytes | None = None) -> str:
@@ -142,8 +148,8 @@ class AccountAuthStore:
         with self._connect() as conn: conn.execute("DELETE FROM auth_login_attempts WHERE username_key=?", (key,))
         token = secrets.token_urlsafe(48); now = int(time.time())
         with self._connect() as conn:
-            conn.execute("INSERT INTO auth_sessions(token_hash,account_id,created_at,expires_at) VALUES(?,?,?,?)",
-                (hashlib.sha256(token.encode()).hexdigest(), row["id"], now, now+SESSION_TTL_SECONDS))
+            conn.execute("INSERT INTO auth_sessions(token_hash,session_id,account_id,created_at,expires_at) VALUES(?,?,?,?,?)",
+                (hashlib.sha256(token.encode()).hexdigest(), secrets.token_hex(16), row["id"], now, now+SESSION_TTL_SECONDS))
         return token, self.get_account(row["id"]), now+SESSION_TTL_SECONDS
 
     def resolve_session(self, token: str):
@@ -154,6 +160,39 @@ class AccountAuthStore:
                 FROM auth_sessions s JOIN auth_accounts a ON a.id=s.account_id
                 WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.enabled=1""", (digest,now)).fetchone()
         return dict(row) if row else None
+
+
+    def list_sessions(self, account_id: str):
+        with self._connect() as conn:
+            rows = conn.execute("SELECT session_id,created_at,expires_at,revoked_at FROM auth_sessions WHERE account_id=? ORDER BY created_at DESC", (account_id,)).fetchall()
+        return [dict(row) for row in rows]
+
+    def revoke_session_by_id(self, account_id: str, session_id: str):
+        with self._connect() as conn:
+            cur = conn.execute("UPDATE auth_sessions SET revoked_at=? WHERE account_id=? AND session_id=? AND revoked_at IS NULL",
+                (int(time.time()), account_id, session_id))
+        return cur.rowcount > 0
+
+    def change_password(self, account_id: str, current_password: str, new_password: str):
+        if len(new_password) < 12 or len(new_password) > 256:
+            raise ValueError("新密码长度必须为12至256个字符")
+        with self._connect() as conn:
+            row = conn.execute("SELECT password_hash FROM auth_accounts WHERE id=? AND enabled=1", (account_id,)).fetchone()
+            if not row or not self._verify_password(current_password, row["password_hash"]):
+                raise PermissionError("当前密码不正确")
+            conn.execute("UPDATE auth_accounts SET password_hash=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?",
+                (self._password_hash(new_password), account_id))
+            conn.execute("UPDATE auth_sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL", (int(time.time()), account_id))
+
+    def admin_reset_password(self, account_id: str, new_password: str):
+        if len(new_password) < 12 or len(new_password) > 256:
+            raise ValueError("新密码长度必须为12至256个字符")
+        with self._connect() as conn:
+            cur = conn.execute("UPDATE auth_accounts SET password_hash=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?",
+                (self._password_hash(new_password), account_id))
+            if cur.rowcount == 0:
+                raise LookupError("账户不存在")
+            conn.execute("UPDATE auth_sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL", (int(time.time()), account_id))
 
     def revoke_session(self, token: str):
         if not token: return False
