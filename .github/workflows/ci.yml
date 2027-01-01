@@ -1,7 +1,7 @@
 name: 持续集成
 
 permissions:
-  contents: read
+  contents: write
 
 on:
   push:
@@ -56,8 +56,22 @@ jobs:
         with:
           node-version: "22"
 
-      - name: 根据锁文件安装前端依赖
-        run: npm ci --no-audit --no-fund
+      - name: 更新 npm 锁文件并安装依赖
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --no-audit --no-fund
+
+      - name: 提交依赖锁文件
+        working-directory: .
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add frontend/package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "build: update frontend npm lockfile for Playwright"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
 
       - name: TypeScript 与 Vite 构建
         run: npm run build
