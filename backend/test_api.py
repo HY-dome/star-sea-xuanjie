@@ -103,6 +103,57 @@ class ContentApiTests(unittest.TestCase):
         denied = self.client.get("/api/admin/accounts", headers={"Authorization": "Bearer " + self.test_editor_token})
         self.assertEqual(denied.status_code, 401)
 
+    def test_account_can_list_and_revoke_one_session(self):
+        self.client.post("/api/auth/bootstrap", json={"username":"sessions.admin","password":"correct-horse-battery-7"})
+        first = self.client.post("/api/auth/login", json={"username":"sessions.admin","password":"correct-horse-battery-7"}).json()
+        second = self.client.post("/api/auth/login", json={"username":"sessions.admin","password":"correct-horse-battery-7"}).json()
+        headers = {"Authorization":"Bearer " + first["access_token"]}
+        listing = self.client.get("/api/auth/sessions", headers=headers)
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(len(listing.json()["items"]), 2)
+        target = next(x for x in listing.json()["items"] if x["session_id"] != listing.json()["current_session_id"])
+        revoked = self.client.post("/api/auth/sessions/" + target["session_id"] + "/revoke", headers=headers)
+        self.assertEqual(revoked.status_code, 200)
+        self.assertEqual(self.client.get("/api/auth/me", headers={"Authorization":"Bearer " + second["access_token"]}).status_code, 401)
+        self.assertEqual(self.client.get("/api/auth/me", headers=headers).status_code, 200)
+
+    def test_change_password_revokes_all_existing_sessions(self):
+        self.client.post("/api/auth/bootstrap", json={"username":"password.admin","password":"correct-horse-battery-8"})
+        login = self.client.post("/api/auth/login", json={"username":"password.admin","password":"correct-horse-battery-8"}).json()
+        headers = {"Authorization":"Bearer " + login["access_token"]}
+        changed = self.client.post("/api/auth/change-password", headers=headers,
+            json={"current_password":"correct-horse-battery-8","new_password":"correct-horse-battery-9"})
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(self.client.get("/api/auth/me", headers=headers).status_code, 401)
+        self.assertEqual(self.client.post("/api/auth/login", json={"username":"password.admin","password":"correct-horse-battery-8"}).status_code, 401)
+        self.assertEqual(self.client.post("/api/auth/login", json={"username":"password.admin","password":"correct-horse-battery-9"}).status_code, 200)
+
+    def test_admin_password_reset_revokes_target_sessions(self):
+        self.client.post("/api/auth/bootstrap", json={"username":"reset.admin","password":"correct-horse-battery-a"})
+        admin_login = self.client.post("/api/auth/login", json={"username":"reset.admin","password":"correct-horse-battery-a"}).json()
+        admin_headers = {"Authorization":"Bearer " + admin_login["access_token"]}
+        created = self.client.post("/api/admin/accounts", headers=admin_headers,
+            json={"username":"reset.editor","password":"correct-horse-battery-b","role":"EDITOR"}).json()
+        account_id = created["account"]["id"]
+        editor_login = self.client.post("/api/auth/login", json={"username":"reset.editor","password":"correct-horse-battery-b"}).json()
+        reset = self.client.post(f"/api/admin/accounts/{account_id}/reset-password", headers=admin_headers,
+            json={"new_password":"correct-horse-battery-c"})
+        self.assertEqual(reset.status_code, 200)
+        self.assertEqual(self.client.get("/api/auth/me", headers={"Authorization":"Bearer "+editor_login["access_token"]}).status_code, 401)
+        self.assertEqual(self.client.post("/api/auth/login", json={"username":"reset.editor","password":"correct-horse-battery-c"}).status_code, 200)
+
+    def test_user_cannot_revoke_another_accounts_session(self):
+        self.client.post("/api/auth/bootstrap", json={"username":"owner.admin","password":"correct-horse-battery-d"})
+        admin_login = self.client.post("/api/auth/login", json={"username":"owner.admin","password":"correct-horse-battery-d"}).json()
+        admin_headers = {"Authorization":"Bearer "+admin_login["access_token"]}
+        editor = self.client.post("/api/admin/accounts", headers=admin_headers,
+            json={"username":"other.editor","password":"correct-horse-battery-e","role":"EDITOR"}).json()["account"]
+        editor_login = self.client.post("/api/auth/login", json={"username":"other.editor","password":"correct-horse-battery-e"}).json()
+        editor_headers = {"Authorization":"Bearer "+editor_login["access_token"]}
+        own = self.client.get("/api/auth/sessions", headers=editor_headers).json()["items"][0]
+        denied = self.client.post("/api/auth/sessions/"+own["session_id"]+"/revoke", headers=admin_headers)
+        self.assertEqual(denied.status_code, 404)
+
     def test_write_api_rejects_missing_or_invalid_admin_token(self):
         missing = self.client.post("/api/v1/content/inspect", headers={"Authorization": ""}, json={
             "filename": "匿名资料.md", "content": "不应被处理"
