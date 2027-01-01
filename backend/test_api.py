@@ -169,6 +169,58 @@ class ContentApiTests(unittest.TestCase):
         denied = self.client.post("/api/auth/sessions/"+own["session_id"]+"/revoke", headers=admin_headers)
         self.assertEqual(denied.status_code, 404)
 
+    def test_individual_account_roles_and_role_change_revoke_sessions(self):
+        import main
+        self.client.post("/api/auth/bootstrap", json={"username":"rbac.admin","password":"correct-horse-battery-g"})
+        admin_login = self.client.post("/api/auth/login", json={"username":"rbac.admin","password":"correct-horse-battery-g"}).json()
+        admin_headers = {"Authorization":"Bearer " + admin_login["access_token"]}
+        editor = self.client.post("/api/admin/accounts", headers=admin_headers,
+            json={"username":"rbac.editor","password":"correct-horse-battery-h","role":"EDITOR"}).json()["account"]
+        reviewer = self.client.post("/api/admin/accounts", headers=admin_headers,
+            json={"username":"rbac.reviewer","password":"correct-horse-battery-i","role":"REVIEWER"}).json()["account"]
+        readonly = self.client.post("/api/admin/accounts", headers=admin_headers,
+            json={"username":"rbac.readonly","password":"correct-horse-battery-j","role":"READ_ONLY"}).json()["account"]
+        record = self.client.post("/api/v1/content/ingest", headers=admin_headers,
+            json={"filename":"个人角色权限.md","content":"角色授权回归样本"}).json()
+        editor_login = self.client.post("/api/auth/login", json={"username":"rbac.editor","password":"correct-horse-battery-h"}).json()
+        reviewer_login = self.client.post("/api/auth/login", json={"username":"rbac.reviewer","password":"correct-horse-battery-i"}).json()
+        readonly_login = self.client.post("/api/auth/login", json={"username":"rbac.readonly","password":"correct-horse-battery-j"}).json()
+        editor_headers = {"Authorization":"Bearer "+editor_login["access_token"]}
+        reviewer_headers = {"Authorization":"Bearer "+reviewer_login["access_token"]}
+        readonly_headers = {"Authorization":"Bearer "+readonly_login["access_token"]}
+        self.assertEqual(self.client.post("/api/v1/content/inspect", headers=editor_headers,
+            json={"filename":"editor.md","content":"editor"}).status_code, 200)
+        self.assertEqual(self.client.post("/api/v1/content/inspect", headers=reviewer_headers,
+            json={"filename":"reviewer.md","content":"reviewer"}).status_code, 403)
+        self.assertEqual(self.client.post("/api/v1/content/inspect", headers=readonly_headers,
+            json={"filename":"readonly.md","content":"readonly"}).status_code, 403)
+        review = self.client.post("/api/v1/content/records/"+record["id"]+"/review", headers=reviewer_headers,
+            json={"action":"MARK_STRUCTURED","note":"个人审核员权限"})
+        self.assertEqual(review.status_code, 200)
+        changed = self.client.patch("/api/admin/accounts/"+reviewer["id"], headers=admin_headers,
+            json={"role":"READ_ONLY"})
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(self.client.get("/api/auth/me", headers=reviewer_headers).status_code, 401)
+        relogin = self.client.post("/api/auth/login", json={"username":"rbac.reviewer","password":"correct-horse-battery-i"}).json()
+        self.assertEqual(self.client.post("/api/v1/content/inspect",
+            headers={"Authorization":"Bearer "+relogin["access_token"]},
+            json={"filename":"reviewer-after-role-change.md","content":"must be denied"}).status_code, 403)
+        disabled = self.client.patch("/api/admin/accounts/"+readonly["id"], headers=admin_headers, json={"enabled":False})
+        self.assertEqual(disabled.status_code, 200)
+        self.assertEqual(self.client.post("/api/auth/login", json={"username":"rbac.readonly","password":"correct-horse-battery-j"}).status_code, 401)
+
+    def test_expired_individual_account_session_is_rejected(self):
+        import main, time
+        self.client.post("/api/auth/bootstrap", json={"username":"expire.admin","password":"correct-horse-battery-k"})
+        login = self.client.post("/api/auth/login", json={"username":"expire.admin","password":"correct-horse-battery-k"}).json()
+        headers = {"Authorization":"Bearer "+login["access_token"]}
+        digest = __import__("hashlib").sha256(login["access_token"].encode()).hexdigest()
+        with main.auth_store._connect() as conn:
+            conn.execute("UPDATE auth_sessions SET expires_at=? WHERE token_hash=?", (int(time.time())-1,digest))
+        self.assertEqual(self.client.get("/api/auth/me", headers=headers).status_code, 401)
+        self.assertEqual(self.client.post("/api/v1/content/inspect", headers=headers,
+            json={"filename":"expired.md","content":"must be denied"}).status_code, 401)
+
     def test_write_api_rejects_missing_or_invalid_admin_token(self):
         missing = self.client.post("/api/v1/content/inspect", headers={"Authorization": ""}, json={
             "filename": "匿名资料.md", "content": "不应被处理"
