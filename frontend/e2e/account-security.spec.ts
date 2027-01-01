@@ -35,8 +35,9 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.getByRole('button', { name: '创建独立账户' }).click()
   await expect(page.getByText('已创建账户：e2e.editor')).toBeVisible()
 
-  await page.getByPlaceholder('管理员重置密码（至少12位）').fill(resetPassword)
-  await page.getByRole('button', { name: '重置密码' }).click()
+  const editorRow = page.locator('.admin-history-item').filter({ hasText: 'e2e.editor' })
+  await editorRow.getByLabel('重置e2e.editor的密码').fill(resetPassword)
+  await editorRow.getByRole('button', { name: '重置密码' }).click()
   await expect(page.getByText(/密码已重置/)).toBeVisible()
   const editorLogin = await request.post('/api/auth/login', { data: { username: 'e2e.editor', password: resetPassword } })
   expect(editorLogin.status()).toBe(200)
