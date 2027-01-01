@@ -148,6 +148,28 @@ jobs:
         env:
           E2E_BASE_URL: http://127.0.0.1:8080
         run: npm run test:e2e
+      - name: 演练 SQLite 在线备份与停机恢复
+        shell: bash
+        run: |
+          set -euo pipefail
+          before=$(curl --fail --silent -H "Content-Type: application/json" -H "Authorization: Bearer $XUANJIE_ADMIN_TOKEN" -d '{"filename":"ci-before-restore.md","content":"恢复演练前的数据"}' http://127.0.0.1:8080/api/v1/content/ingest)
+          before_id=$(python -c "import json,sys; print(json.load(sys.stdin)['id'])" <<< "$before")
+          python backend/backup_db.py backup data/ci-restore-backup.sqlite3
+          after=$(curl --fail --silent -H "Content-Type: application/json" -H "Authorization: Bearer $XUANJIE_ADMIN_TOKEN" -d '{"filename":"ci-after-backup.md","content":"恢复后应消失的数据"}' http://127.0.0.1:8080/api/v1/content/ingest)
+          after_id=$(python -c "import json,sys; print(json.load(sys.stdin)['id'])" <<< "$after")
+          docker compose stop backend
+          python backend/backup_db.py restore data/ci-restore-backup.sqlite3
+          python backend/backup_db.py verify
+          docker compose start backend
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/api/health >/dev/null; then break; fi
+            if [ "$attempt" -eq 30 ]; then docker compose logs backend; exit 1; fi
+            sleep 2
+          done
+          restored=$(curl --fail --silent "http://127.0.0.1:8080/api/v1/content/records/$before_id")
+          python -c "import json,sys; assert json.load(sys.stdin)['content']=='恢复演练前的数据'" <<< "$restored"
+          missing=$(curl --silent --output /dev/null --write-out "%{http_code}" "http://127.0.0.1:8080/api/v1/content/records/$after_id")
+          test "$missing" = "404"
       - name: 输出容器状态并清理
         if: always()
         run: |
