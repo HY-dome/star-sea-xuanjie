@@ -132,22 +132,6 @@ jobs:
           restored=$(curl --fail --silent "http://127.0.0.1:8080/api/v1/content/records/$record_id")
           python -c "import json,sys; d=json.load(sys.stdin); assert d['content']=='CI SQLite 持久化检查内容'" <<< "$restored"
 
-      - name: 安装 Node.js 22 用于浏览器端到端测试
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: 安装浏览器测试依赖
-        working-directory: frontend
-        run: |
-          npm ci --no-audit --no-fund
-          npx playwright install --with-deps chromium
-
-      - name: 执行真实 Chromium 浏览器端到端测试
-        working-directory: frontend
-        env:
-          E2E_BASE_URL: http://127.0.0.1:8080
-        run: npm run test:e2e
       - name: 演练 SQLite 在线备份与停机恢复
         shell: bash
         run: |
@@ -170,6 +154,22 @@ jobs:
           python -c "import json,sys; assert json.load(sys.stdin)['content']=='恢复演练前的数据'" <<< "$restored"
           missing=$(curl --silent --output /dev/null --write-out "%{http_code}" "http://127.0.0.1:8080/api/v1/content/records/$after_id")
           test "$missing" = "404"
+      - name: 安装 Node.js 22 用于浏览器端到端测试
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 安装浏览器测试依赖
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: 执行真实 Chromium 浏览器端到端测试
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8080
+        run: npm run test:e2e
       - name: 输出容器状态并清理
         if: always()
         run: |
