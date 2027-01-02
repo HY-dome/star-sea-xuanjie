@@ -23,6 +23,9 @@ const levels = [
 
 export default function SpatialFramePanel({ worldId }: { worldId: string }) {
   const [frames, setFrames] = useState<SpatialFrame[]>([])
+  const [hasMore, setHasMore] = useState(false)
+  const [nextOffset, setNextOffset] = useState(0)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [frameId, setFrameId] = useState('')
   const [parentFrameId, setParentFrameId] = useState('')
   const [level, setLevel] = useState('universe')
@@ -32,15 +35,24 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
   const [composed, setComposed] = useState<any>(null)
   const [busy, setBusy] = useState(false)
 
-  const loadFrames = async () => {
+  const loadFrames = async (requestedOffset = 0, append = false) => {
     try {
-      const response = await fetch('/api/v1/spatial/worlds/' + encodeURIComponent(worldId) + '/frames')
+      const query = new URLSearchParams({ limit: '100', offset: String(requestedOffset) })
+      const response = await fetch(
+        '/api/v1/spatial/worlds/' + encodeURIComponent(worldId) + '/frames?' + query.toString(),
+      )
       if (!response.ok) throw new Error('读取参考系失败：HTTP ' + response.status)
-      const data = await response.json() as { items: SpatialFrame[] }
-      setFrames(data.items)
-      setStatus('参考系目录：' + data.items.length + ' 个节点')
+      const data = await response.json() as {
+        items: SpatialFrame[]; total: number; has_more: boolean; offset: number
+      }
+      setFrames(current => append ? [...current, ...data.items] : data.items)
+      setHasMore(data.has_more)
+      setNextOffset(data.offset + data.items.length)
+      setStatus('参考系目录：已载入 ' + (append ? frames.length + data.items.length : data.items.length) + ' / ' + data.total + ' 个节点')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : '参考系目录读取失败')
+    } finally {
+      setLoadingMore(false)
     }
   }
 
@@ -118,6 +130,10 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
         {frame.frame_id} · {levels.find(item => item[0] === frame.level)?.[1] ?? frame.level}
       </button>)}
     </div>
+    {hasMore && <button className="outline-btn" style={{ marginTop: 8 }} disabled={loadingMore}
+      onClick={() => { setLoadingMore(true); void loadFrames(nextOffset, true) }}>
+      {loadingMore ? '加载中…' : '加载更多参考系'}
+    </button>}
     {composed && <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 160, overflow: 'auto', fontSize: 12, marginTop: 10 }}>
       {JSON.stringify(composed, null, 2)}
     </pre>}
