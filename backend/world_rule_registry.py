@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import re
 import sqlite3
 import uuid
@@ -101,6 +102,7 @@ class WorldRuleStore:
                     lifecycle_status TEXT NOT NULL CHECK(lifecycle_status IN
                         ('DRAFT','REVIEW','APPROVED','PUBLISHED','RETIRED')),
                     version INTEGER NOT NULL DEFAULT 1 CHECK(version >= 1),
+                    semantic_version TEXT NOT NULL DEFAULT '1.0.0',
                     created_by TEXT NOT NULL,
                     reviewed_by TEXT NOT NULL DEFAULT '',
                     review_note TEXT NOT NULL DEFAULT '',
@@ -120,7 +122,30 @@ class WorldRuleStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_world_rule_audit_rule
                     ON world_rule_audit(rule_id,audit_id);
+                CREATE TABLE IF NOT EXISTS world_rule_versions (
+                    snapshot_id TEXT PRIMARY KEY,
+                    rule_id TEXT NOT NULL,
+                    semantic_version TEXT NOT NULL,
+                    registry_version INTEGER NOT NULL,
+                    content_hash TEXT NOT NULL,
+                    snapshot_json TEXT NOT NULL,
+                    published_by TEXT NOT NULL,
+                    published_at TEXT NOT NULL,
+                    UNIQUE(rule_id, semantic_version),
+                    FOREIGN KEY(rule_id) REFERENCES world_rule_registry(rule_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_world_rule_versions_rule
+                    ON world_rule_versions(rule_id, published_at DESC);
+                CREATE TRIGGER IF NOT EXISTS trg_world_rule_versions_no_update
+                    BEFORE UPDATE ON world_rule_versions
+                    BEGIN SELECT RAISE(ABORT, '规则发布快照不可修改'); END;
+                CREATE TRIGGER IF NOT EXISTS trg_world_rule_versions_no_delete
+                    BEFORE DELETE ON world_rule_versions
+                    BEGIN SELECT RAISE(ABORT, '规则发布快照不可删除'); END;
             """)
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(world_rule_registry)")}
+            if "semantic_version" not in columns:
+                conn.execute("ALTER TABLE world_rule_registry ADD COLUMN semantic_version TEXT NOT NULL DEFAULT '1.0.0'")
 
     @staticmethod
     def _public(row: sqlite3.Row) -> dict[str, Any]:
@@ -177,6 +202,9 @@ class WorldRuleStore:
         description = str(data.get("description", "")).strip()
         if len(description) > 8000:
             raise RuleValidationError("规则说明不得超过8000字符")
+        semantic_version = str(data.get("semantic_version", "1.0.0")).strip()
+        if not re.fullmatch(r"(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)", semantic_version):
+            raise RuleValidationError("规则语义版本必须使用MAJOR.MINOR.PATCH格式，例如1.2.0")
         source_reference = str(data.get("source_reference", "")).strip()
         if len(source_reference) > 2048:
             raise RuleValidationError("来源引用不得超过2048字符")
@@ -185,7 +213,7 @@ class WorldRuleStore:
             "description": description, "priority": priority, "scope_json": scope,
             "parameters_json": parameters, "cost_json": cost, "effect_json": effect,
             "bridge_json": bridge, "source_reference": source_reference,
-            "evidence_status": evidence,
+            "evidence_status": evidence, "semantic_version": semantic_version,
         }
 
     def create_rule(self, data: dict[str, Any], actor: str = "SYSTEM") -> dict[str, Any]:
@@ -199,15 +227,15 @@ class WorldRuleStore:
                     INSERT INTO world_rule_registry(
                         rule_id,rule_code,name,system,category,description,priority,
                         scope_json,parameters_json,cost_json,effect_json,bridge_json,
-                        source_reference,evidence_status,lifecycle_status,created_by,
+                        source_reference,evidence_status,lifecycle_status,semantic_version,created_by,
                         created_at,updated_at
-                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'DRAFT',?,?,?)
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'DRAFT',?,?,?,?)
                 """, (
                     rule_id, clean["rule_code"], clean["name"], clean["system"], clean["category"],
                     clean["description"], clean["priority"], clean["scope_json"],
                     clean["parameters_json"], clean["cost_json"], clean["effect_json"],
                     clean["bridge_json"], clean["source_reference"], clean["evidence_status"],
-                    actor[:128], now, now,
+                    clean["semantic_version"], actor[:128], now, now,
                 ))
                 conn.execute(
                     "INSERT INTO world_rule_audit(rule_id,action,actor,note,created_at) VALUES(?,?,?,?,?)",
@@ -308,6 +336,32 @@ class WorldRuleStore:
                 if conflicts:
                     raise RuleConflictError("存在同体系、同类别、同作用范围及同优先级规则冲突：" +
                                              "、".join(item["rule_code"] for item in conflicts))
+                snapshot = {
+                    "rule_id": row["rule_id"], "rule_code": row["rule_code"],
+                    "name": row["name"], "system": row["system"], "category": row["category"],
+                    "description": row["description"], "priority": row["priority"],
+                    "scope": json.loads(row["scope_json"]),
+                    "parameters": json.loads(row["parameters_json"]),
+                    "cost": json.loads(row["cost_json"]), "effect": json.loads(row["effect_json"]),
+                    "bridge": json.loads(row["bridge_json"]) if row["bridge_json"] else None,
+                    "source_reference": row["source_reference"], "evidence_status": row["evidence_status"],
+                    "semantic_version": row["semantic_version"],
+                }
+                snapshot_json = json.dumps(snapshot, ensure_ascii=False, sort_keys=True,
+                                           separators=(",", ":"), allow_nan=False)
+                content_hash = hashlib.sha256(snapshot_json.encode("utf-8")).hexdigest()
+                try:
+                    conn.execute("""
+                        INSERT INTO world_rule_versions(
+                            snapshot_id,rule_id,semantic_version,registry_version,content_hash,
+                            snapshot_json,published_by,published_at
+                        ) VALUES(?,?,?,?,?,?,?,?)
+                    """, ("RULE-SNAPSHOT-" + uuid.uuid4().hex, rule_id, row["semantic_version"],
+                          row["version"] + 1, content_hash, snapshot_json, actor[:128], now))
+                except sqlite3.IntegrityError as exc:
+                    if "UNIQUE" in str(exc).upper():
+                        raise RuleConflictError("该规则语义版本已经发布；请创建新的规则修订版本") from exc
+                    raise
             conn.execute("""
                 UPDATE world_rule_registry
                 SET lifecycle_status=?,version=version+1,
@@ -333,3 +387,32 @@ class WorldRuleStore:
                 "WHERE rule_id=? ORDER BY audit_id DESC LIMIT ?", (rule_id, limit)
             ).fetchall()
         return [dict(row) for row in rows]
+
+
+    def list_published_versions(self, rule_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        if not 1 <= limit <= 200:
+            raise RuleValidationError("版本快照分页数量必须为1至200")
+        if not self.get_rule(rule_id):
+            raise RuleNotFoundError("规则不存在")
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT snapshot_id,rule_id,semantic_version,registry_version,content_hash,"
+                "published_by,published_at FROM world_rule_versions "
+                "WHERE rule_id=? ORDER BY published_at DESC,semantic_version DESC LIMIT ?",
+                (rule_id, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_published_version(self, rule_id: str, semantic_version: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT snapshot_id,rule_id,semantic_version,registry_version,content_hash,"
+                "snapshot_json,published_by,published_at FROM world_rule_versions "
+                "WHERE rule_id=? AND semantic_version=?", (rule_id, semantic_version)
+            ).fetchone()
+        if not row:
+            return None
+        item = dict(row)
+        item["snapshot"] = json.loads(item.pop("snapshot_json"))
+        item["immutable"] = True
+        return item
