@@ -45,3 +45,26 @@ export function transformSpatialPoint(
   newPointMeters.divideScalar(newMetersPerSceneUnit)
   return { x: newPointMeters.x, y: newPointMeters.y, z: newPointMeters.z }
 }
+
+export function transformSpatialDirection(
+  direction: SpatialPoint,
+  transform: RelativeFrameTransform,
+): SpatialPoint {
+  if (![direction.x, direction.y, direction.z].every(Number.isFinite)) {
+    throw new Error('相机朝向向量必须是有限数值')
+  }
+  const orientation = new THREE.Quaternion(
+    Number(transform.orientation.x),
+    Number(transform.orientation.y),
+    Number(transform.orientation.z),
+    Number(transform.orientation.w),
+  )
+  if (![orientation.x, orientation.y, orientation.z, orientation.w].every(Number.isFinite) ||
+      orientation.lengthSq() < 1e-12) {
+    throw new Error('相对参考系姿态包含无效数值')
+  }
+  const mapped = new THREE.Vector3(direction.x, direction.y, direction.z)
+    .applyQuaternion(orientation.normalize().invert())
+    .normalize()
+  return { x: mapped.x, y: mapped.y, z: mapped.z }
+}
