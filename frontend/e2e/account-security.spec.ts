@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
-import { transformSpatialPoint } from '../src/spatialCamera'
+import { transformSpatialDirection, transformSpatialPoint } from '../src/spatialCamera'
 
 test('独立账户登录、会话撤销、成员密码重置与自助改密', async ({ page, request }) => {
   test.setTimeout(90000)
@@ -17,6 +17,12 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   )
   expect(rotatedCameraPoint.x).toBeCloseTo(1, 10)
   expect(rotatedCameraPoint.y).toBeCloseTo(0, 10)
+  const rotatedCameraUp = transformSpatialDirection(
+    { x: 0, y: 1, z: 0 },
+    { position_m: { x: '0', y: '0', z: '0' }, orientation: { x: 0, y: 0, z: 0.7071067811865476, w: 0.7071067811865476 } },
+  )
+  expect(rotatedCameraUp.x).toBeCloseTo(1, 10)
+  expect(rotatedCameraUp.y).toBeCloseTo(0, 10)
   const adminPassword = 'Admin-' + randomBytes(24).toString('hex')
   const editorPassword = 'Editor-' + randomBytes(24).toString('hex')
   const resetPassword = 'Reset-' + randomBytes(24).toString('hex')
