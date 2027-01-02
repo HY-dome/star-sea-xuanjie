@@ -18,20 +18,18 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
  const [sceneStats,setSceneStats]=useState({fps:0,visible:0,total:0,drawCalls:0})
  const objectsRef=useRef<{mesh:THREE.Mesh;meshes:THREE.Mesh[];lod:THREE.LOD;pivot:THREE.Group;b:Body}[]>([])
  const baseBodies=sceneBodies?.length?sceneBodies:bodies
+ const spatialMetersPerSceneUnit=useMemo(()=>{
+  const coordinates=(spatialFrames??[]).map(frame=>({x:Number(frame.position_m.x),y:Number(frame.position_m.y),z:Number(frame.position_m.z)}))
+  const finite=coordinates.filter(position=>Number.isFinite(position.x)&&Number.isFinite(position.y)&&Number.isFinite(position.z))
+  const requested=Number(spatialTileSizeM)
+  return Math.max(Number.isFinite(requested)?requested:0,...finite.flatMap(position=>[Math.abs(position.x),Math.abs(position.y),Math.abs(position.z)]),1)/10
+ },[spatialFrames,spatialMetersPerSceneUnit])
  const spatialBodies=useMemo(()=>{
   if(!spatialFrames?.length)return [] as Body[]
   const coordinates=spatialFrames.map(frame=>({
    x:Number(frame.position_m.x),y:Number(frame.position_m.y),z:Number(frame.position_m.z),
   }))
-  const finiteCoordinates=coordinates.filter(position=>
-   Number.isFinite(position.x)&&Number.isFinite(position.y)&&Number.isFinite(position.z))
-  const requestedTileSize=Number(spatialTileSizeM)
-  const extent=Math.max(
-   Number.isFinite(requestedTileSize)?requestedTileSize:0,
-   ...finiteCoordinates.flatMap(position=>[Math.abs(position.x),Math.abs(position.y),Math.abs(position.z)]),
-   1,
-  )
-  const scale=10/extent
+  const scale=1/spatialMetersPerSceneUnit
   const colors:Record<string,string>={supercluster:'#ffca75',cluster:'#ffad67',group:'#f18b7a',galaxy:'#73c9ff',stellar_cluster:'#b99aff',star_system:'#ffe48a',planetary_body:'#74e5b1',city:'#ff85c8'}
   return spatialFrames.flatMap((frame,index)=>{
    const position=coordinates[index]
@@ -121,7 +119,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
     points.push(origin.add(direction.multiplyScalar(distance)))
    }
    if(points.length!==4)return
-   const factor=Math.max(1,Number(spatialTileSizeM)||1000000)/10
+   const factor=spatialMetersPerSceneUnit
    const xs=points.map(point=>point.x*factor),ys=points.map(point=>point.y*factor)
    const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys)
    const round=(value:number)=>Math.round(value*100)/100
@@ -157,7 +155,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   const resize=()=>{if(!el.isConnected)return;camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight)}
   const observer=new ResizeObserver(resize);observer.observe(el)
   return ()=>{objectsRef.current=[];cameraRef.current=null;if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose()}})}
- },[visibleBodies,spatialTileSizeM])
+ },[visibleBodies,spatialTileSizeM,spatialMetersPerSceneUnit])
  useEffect(()=>{
   if(!focusedEntityId||!cameraRef.current)return
   const target=objectsRef.current.find(object=>object.b.entityId===focusedEntityId)
