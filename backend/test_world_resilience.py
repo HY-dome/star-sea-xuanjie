@@ -91,5 +91,25 @@ class WorldEventResilienceTests(unittest.TestCase):
             self.assertEqual(current["state_version"], 3)
 
 
+
+    def test_batch_scheduler_handles_200_entities_and_snapshot(self):
+        total = 200
+        for index in range(total):
+            event = self.store.submit_event(
+                self.world_id, f"entity-load-{index:04d}", "STATE_PATCH",
+                {"patch": {"load_index": index}},
+                f"load-test-{index:04d}", 0, scheduled_tick=10, priority=index % 7,
+            )
+            self.assertEqual(event["status"], "READY")
+        result = self.store.run_tick(self.world_id, 10)
+        self.assertEqual(result["status"], "COMPLETED")
+        self.assertEqual(result["event_count"], total)
+        snapshot = self.store.create_snapshot(self.world_id, 10)
+        self.assertEqual(snapshot["entity_count"], total)
+        for index in (0, 99, 199):
+            state = self.store.get_entity_state(self.world_id, f"entity-load-{index:04d}")
+            self.assertEqual(state["state"]["load_index"], index)
+            self.assertEqual(state["state_version"], 1)
+
 if __name__ == "__main__":
     unittest.main()
