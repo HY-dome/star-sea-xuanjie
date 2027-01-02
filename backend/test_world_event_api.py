@@ -344,6 +344,9 @@ class WorldEventApiTests(unittest.TestCase):
         seeded = main.seed_test_universe(self.world_id, main.content_store, main.world_event_store)
         self.assertEqual(seeded["entity_count"], 18)
         self.assertEqual(seeded["relation_count"], 17)
+        planet = next(item for item in seeded["entities"] if item["kind"] == "PLANET")
+        source = main.content_store.ingest("snapshot-source-evidence.md", "用于快照来源关联恢复测试")
+        main.content_store.link_entity_source(planet["id"], source["id"], "EVIDENCE", "快照来源关联")
         tick = self.client.post(f"/api/v1/simulation/worlds/{self.world_id}/ticks/0/execute")
         self.assertEqual(tick.status_code, 200, tick.text)
         created = self.client.post(f"/api/v1/simulation/worlds/{self.world_id}/ticks/0/snapshot")
@@ -355,11 +358,8 @@ class WorldEventApiTests(unittest.TestCase):
 
         extra = main.content_store.create_entity("LOCATION", self.world_id + "::后来新增地点", "快照之后新增")
         self.assertTrue(extra["created"])
-        planet = next(item for item in seeded["entities"] if item["kind"] == "PLANET")
         city = next(item for item in seeded["entities"] if item["kind"] == "CITY")
         main.content_store.link_entities(planet["id"], city["id"], "RELATED_TO", "快照之后新增关系")
-        source = main.content_store.ingest("snapshot-source-evidence.md", "用于快照来源关联恢复测试")
-        main.content_store.link_entity_source(planet["id"], source["id"], "EVIDENCE", "快照来源关联")
         with main.content_store._connect() as conn:
             conn.execute(
                 "DELETE FROM entity_sources WHERE entity_id=? AND record_id=?",
