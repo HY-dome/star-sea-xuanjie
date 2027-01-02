@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from decimal import Decimal, InvalidOperation, ROUND_FLOOR
+from decimal import Decimal, InvalidOperation, ROUND_FLOOR, localcontext
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -318,19 +318,21 @@ class SpatialFrameStore:
         for row in rows:
             item = self._public(row)
             unit_factor = UNIT_TO_METERS[item["unit"]]
-            position_m = {
-                axis: Decimal(str(item["position"][axis])) * unit_factor
-                for axis in ("x", "y", "z")
-            }
-            if not all(
-                bounds[axis][0] <= position_m[axis] <= bounds[axis][1]
-                for axis in ("x", "y", "z")
-            ):
-                continue
-            tile_coords = {
-                axis: int((position_m[axis] / tile_size).to_integral_value(rounding=ROUND_FLOOR))
-                for axis in ("x", "y", "z")
-            }
+            with localcontext() as context:
+                context.prec = 100
+                position_m = {
+                    axis: Decimal(str(item["position"][axis])) * unit_factor
+                    for axis in ("x", "y", "z")
+                }
+                if not all(
+                    bounds[axis][0] <= position_m[axis] <= bounds[axis][1]
+                    for axis in ("x", "y", "z")
+                ):
+                    continue
+                tile_coords = {
+                    axis: int((position_m[axis] / tile_size).to_integral_value(rounding=ROUND_FLOOR))
+                    for axis in ("x", "y", "z")
+                }
             item["position_m"] = {axis: format(position_m[axis], "f") for axis in ("x", "y", "z")}
             item["tile_key"] = parent_frame_id + "/" + "/".join(
                 str(tile_coords[axis]) for axis in ("x", "y", "z")
