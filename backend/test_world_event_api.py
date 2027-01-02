@@ -610,6 +610,28 @@ class WorldEventApiTests(unittest.TestCase):
         listed = self.client.get(f"/api/v1/spatial/worlds/{self.world_id}/frames")
         self.assertEqual(listed.status_code, 200, listed.text)
         self.assertEqual(len(listed.json()["items"]), 2)
+        self.assertEqual(listed.json()["total"], 2)
+        page_one = self.client.get(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames?limit=1&offset=0"
+        )
+        page_two = self.client.get(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames?limit=1&offset=1"
+        )
+        self.assertEqual(page_one.status_code, 200, page_one.text)
+        self.assertEqual(page_two.status_code, 200, page_two.text)
+        self.assertEqual(len(page_one.json()["items"]), 1)
+        self.assertTrue(page_one.json()["has_more"])
+        self.assertEqual(len(page_two.json()["items"]), 1)
+        self.assertFalse(page_two.json()["has_more"])
+        invalid_page = self.client.get(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames?limit=501"
+        )
+        self.assertEqual(invalid_page.status_code, 422)
+        invalid_parent_update = self.client.put(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames/universe",
+            json={"level": "city", "unit": "pc", "position": {"x": 0, "y": 0, "z": 0}},
+        )
+        self.assertEqual(invalid_parent_update.status_code, 422)
         composed = self.client.get(
             f"/api/v1/spatial/worlds/{self.world_id}/frames/galaxy/position"
         )
