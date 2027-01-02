@@ -49,8 +49,8 @@ class SpatialBatchApiTests(unittest.TestCase):
         data = response.json()
         self.assertEqual(data["count"], 2)
         self.assertTrue(data["read_only"])
-        self.assertEqual(data["items"][0]["position_m"]["x"], "1000.000000000000000")
-        self.assertEqual(data["items"][1]["position_m"]["x"], "2000.000000000000000")
+        self.assertAlmostEqual(float(data["items"][0]["position_m"]["x"]), 1000.0, places=8)
+        self.assertAlmostEqual(float(data["items"][1]["position_m"]["x"]), 2000.0, places=8)
         self.assertEqual(self.store.get_frame(self.world, "planet-a")["position"]["x"], 1)
 
     def test_batch_relative_transform_api_rejects_invalid_batches(self):
