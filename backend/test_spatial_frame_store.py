@@ -77,5 +77,30 @@ class SpatialFrameStoreTests(unittest.TestCase):
         with self.assertRaises(SpatialFrameError):
             self.store.list_frames_page(self.world, offset=-1)
 
+
+    def test_bounded_subtree_query_returns_depth_and_pagination(self):
+        self.store.put_frame(self.world, "root", "universe", {"x": 0, "y": 0, "z": 0})
+        self.store.put_frame(self.world, "galaxy-a", "galaxy", {"x": 1, "y": 0, "z": 0}, parent_frame_id="root")
+        self.store.put_frame(self.world, "galaxy-b", "galaxy", {"x": 2, "y": 0, "z": 0}, parent_frame_id="root")
+        self.store.put_frame(self.world, "planet", "planetary_body", {"x": 3, "y": 0, "z": 0}, parent_frame_id="galaxy-a")
+        first = self.store.list_subtree_page(self.world, "root", max_depth=2, limit=2, offset=0)
+        second = self.store.list_subtree_page(self.world, "root", max_depth=2, limit=2, offset=2)
+        self.assertEqual(first["total"], 4)
+        self.assertEqual([item["depth"] for item in first["items"]], [0, 1])
+        self.assertTrue(first["has_more"])
+        self.assertEqual(second["items"][0]["frame_id"], "planet")
+        self.assertFalse(second["has_more"])
+        shallow = self.store.list_subtree_page(self.world, "root", max_depth=0)
+        self.assertEqual([item["frame_id"] for item in shallow["items"]], ["root"])
+
+    def test_subtree_query_rejects_missing_root_and_invalid_bounds(self):
+        with self.assertRaises(SpatialFrameError):
+            self.store.list_subtree_page(self.world, "missing")
+        self.store.put_frame(self.world, "root", "universe", {"x": 0, "y": 0, "z": 0})
+        with self.assertRaises(SpatialFrameError):
+            self.store.list_subtree_page(self.world, "root", max_depth=9)
+        with self.assertRaises(SpatialFrameError):
+            self.store.list_subtree_page(self.world, "root", limit=501)
+
 if __name__ == "__main__":
     unittest.main()
