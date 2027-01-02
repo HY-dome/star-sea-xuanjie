@@ -124,6 +124,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
    ;(parentGroup??group).add(pivot)
    const radius=Math.max(.035,b.size)
    const lod=new THREE.LOD()
+   lod.hysteresis=.12
    const meshes=[32,16,8].map((segments,index)=>{
     const material=new THREE.MeshStandardMaterial({color:b.color,roughness:.8,emissive:b.color,emissiveIntensity:.12})
     let geometry=sharedGeometries.get(segments)
