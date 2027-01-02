@@ -144,9 +144,14 @@ def get_test_universe(
     if not world_id.startswith("XH-TEST-") or len(world_id) > 128:
         raise ValueError("测试世界编号无效")
     items = []
-    for entity in content_store.list_entities(limit=200):
-        if not entity["name"].startswith(world_id + "::"):
-            continue
+    prefix = world_id + "::"
+    with content_store._connect() as conn:
+        entity_rows = conn.execute(
+            "SELECT * FROM world_entities WHERE substr(name,1,?)=? ORDER BY name",
+            (len(prefix), prefix),
+        ).fetchall()
+    for row in entity_rows:
+        entity = dict(row)
         state_result = event_store.get_entity_state(world_id, entity["id"])
         if not state_result.get("exists"):
             continue
