@@ -203,7 +203,7 @@ class WorldRuleStore:
         if len(description) > 8000:
             raise RuleValidationError("规则说明不得超过8000字符")
         semantic_version = str(data.get("semantic_version", "1.0.0")).strip()
-        if not re.fullmatch(r"(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)", semantic_version):
+        if not re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", semantic_version):
             raise RuleValidationError("规则语义版本必须使用MAJOR.MINOR.PATCH格式，例如1.2.0")
         source_reference = str(data.get("source_reference", "")).strip()
         if len(source_reference) > 2048:
