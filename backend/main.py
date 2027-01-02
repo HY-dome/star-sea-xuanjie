@@ -3,16 +3,29 @@ import hmac
 import os
 import uuid
 from pathlib import Path
-from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from account_auth import AccountAuthStore
 from mfa_security import MFAConfigurationError
+from world_event_engine import WorldEventStore, EventValidationError, EventConflictError, EventNotFoundError
+from test_world_seed import seed_test_universe, get_test_universe
+from spatial_coordinates import (
+    CoordinateValidationError, convert_distance, describe_coordinate_system,
+    scene_to_world, world_to_scene,
+)
+from spatial_hierarchy import (
+    SpatialHierarchyError, compose_hierarchical_position, describe_spatial_hierarchy,
+)
+from world_time_control import WorldClockStore, WorldClockError
+from spatial_frame_store import SpatialFrameStore, SpatialFrameError
 
 from content_ingest import ContentStore, inspect_content, load_manifest, validate_manifest
+from world_rule_registry import WorldRuleStore, RuleValidationError, RuleConflictError, RuleNotFoundError
+from world_rule_dependencies import RuleDependencyStore, RuleDependencyError, RuleDependencyConflict
 
-app = FastAPI(title="星海玄界服务接口", description="星海玄界数字宇宙应用后端服务", version="0.2.27")
+app = FastAPI(title="星海玄界服务接口", description="星海玄界数字宇宙应用后端服务", version="0.2.28")
 cors_origins = [origin.strip() for origin in os.getenv(
     "XUANJIE_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
 ).split(",") if origin.strip()]
@@ -81,7 +94,7 @@ async def protect_api_writes(request, call_next):
             response = JSONResponse(status_code=503, content={"detail": "尚未配置管理员引导密钥，账户系统无法初始化"})
         else:
             response = JSONResponse(status_code=401, content={"detail": "需要有效的身份认证凭据"})
-    elif request.url.path in {"/api/auth/verify", "/api/auth/logout", "/api/auth/change-password", "/api/auth/mfa/setup", "/api/auth/mfa/confirm", "/api/auth/mfa/disable"} or (request.url.path.startswith("/api/auth/sessions/") and request.url.path.endswith("/revoke")):
+    elif request.url.path in {"/api/auth/verify", "/api/auth/logout", "/api/auth/change-password", "/api/auth/mfa/setup", "/api/auth/mfa/confirm", "/api/auth/mfa/disable", "/api/auth/ws-ticket"} or (request.url.path.startswith("/api/auth/sessions/") and request.url.path.endswith("/revoke")):
         response = await call_next(request)
     elif not _role_can_write(role, request.method, request.url.path):
         response = JSONResponse(status_code=403, content={"detail": "当前账户角色无权执行此操作"})
@@ -112,6 +125,58 @@ BASE_DIR = resolve_base_dir(Path(__file__).resolve().parent)
 DB_PATH = Path(os.getenv("XUANJIE_CONTENT_DB", str(BASE_DIR / "data" / "content_archive.sqlite3")))
 content_store = ContentStore(DB_PATH)
 auth_store = AccountAuthStore(DB_PATH)
+world_event_store = WorldEventStore(DB_PATH)
+world_clock_store = WorldClockStore(DB_PATH)
+spatial_frame_store = SpatialFrameStore(DB_PATH)
+world_rule_store = WorldRuleStore(DB_PATH)
+world_rule_dependency_store = RuleDependencyStore(DB_PATH)
+
+
+class SimulationSocketHub:
+    """按世界隔离的只读实时状态推送。"""
+
+    def __init__(self):
+        self.clients: dict[str, set[WebSocket]] = {}
+
+    async def connect(self, world_id: str, websocket: WebSocket):
+        await websocket.accept()
+        self.clients.setdefault(world_id, set()).add(websocket)
+
+    def disconnect(self, world_id: str, websocket: WebSocket):
+        peers = self.clients.get(world_id)
+        if peers is not None:
+            peers.discard(websocket)
+            if not peers:
+                self.clients.pop(world_id, None)
+
+    async def publish(self, world_id: str, message: dict):
+        peers = tuple(self.clients.get(world_id, set()))
+        if not peers:
+            return
+        for websocket in peers:
+            try:
+                await websocket.send_json(message)
+            except Exception:
+                self.disconnect(world_id, websocket)
+
+
+simulation_socket_hub = SimulationSocketHub()
+
+
+async def publish_entity_state(world_id: str, entity_id: str, tick: int | None = None,
+                               event_id: str | None = None, message_type: str = "ENTITY_STATE_UPDATED"):
+    state = world_event_store.get_entity_state(world_id, entity_id)
+    await simulation_socket_hub.publish(world_id, {
+        "message_version": 1,
+        "message_id": uuid.uuid4().hex,
+        "message_type": message_type,
+        "world_id": world_id,
+        "simulation_tick": tick,
+        "entity_id": entity_id,
+        "event_id": event_id,
+        "state_version": state["state_version"],
+        "payload": state,
+    })
 
 
 def _record_system_audit(actor: str, action: str, resource: str, status_code: int, request_id: str) -> None:
@@ -172,6 +237,46 @@ class SimulationConfig(BaseModel):
     time_scale: float = Field(default=1.0, gt=0, le=100000)
     paused: bool = False
 
+class SnapshotRestoreRequest(BaseModel):
+    restore_key: str = Field(min_length=1, max_length=200)
+
+
+class WorldClockConfigureRequest(BaseModel):
+    paused: bool | None = None
+    rate: float | None = Field(default=None, gt=0, le=100000)
+    expected_version: int | None = Field(default=None, ge=1)
+
+
+class WorldClockAdvanceRequest(BaseModel):
+    seconds_per_tick: float = Field(default=1.0, gt=0, le=86400)
+    expected_version: int | None = Field(default=None, ge=1)
+
+
+class SpatialFrameRequest(BaseModel):
+    parent_frame_id: str | None = Field(default=None, max_length=128)
+    level: str = Field(min_length=1, max_length=32)
+    unit: str = Field(default="m", min_length=1, max_length=8)
+    position: dict
+    orientation: dict = Field(default_factory=lambda: {"x": 0, "y": 0, "z": 0, "w": 1})
+    entity_id: str | None = Field(default=None, max_length=128)
+    source_reference: str = Field(default="", max_length=2048)
+
+
+class SpatialRelativeBatchRequest(BaseModel):
+    origin_frame_id: str = Field(min_length=1, max_length=128)
+    frame_ids: list[str] = Field(min_length=1, max_length=500)
+
+
+class WorldEventSubmitRequest(BaseModel):
+    world_id: str = Field(min_length=1, max_length=128)
+    entity_id: str = Field(min_length=1, max_length=128)
+    event_type: str = Field(default="STATE_PATCH", pattern="^(STATE_PATCH|RESOURCE_DELTA)$")
+    payload: dict
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    expected_state_version: int | None = Field(default=None, ge=0)
+    scheduled_tick: int = Field(default=0, ge=0)
+    priority: int = Field(default=100, ge=0, le=1000)
+
 class AccountBootstrapRequest(BaseModel):
     username: str = Field(min_length=3, max_length=64)
     password: str = Field(min_length=12, max_length=256)
@@ -210,6 +315,75 @@ class PasswordResetRequest(BaseModel):
 def _bearer_value(authorization: str) -> str:
     scheme, _, supplied = authorization.partition(" ")
     return supplied if scheme.lower() == "bearer" else ""
+
+@app.post("/api/auth/ws-ticket")
+def issue_simulation_ws_ticket(authorization: str = Header(default="", alias="Authorization")):
+    session_token = _bearer_value(authorization)
+    account = auth_store.resolve_session(session_token)
+    if not account:
+        raise HTTPException(status_code=401, detail="登录会话无效或已过期")
+    ticket = __import__("secrets").token_urlsafe(32)
+    ticket_hash = __import__("hashlib").sha256(ticket.encode()).hexdigest()
+    session_hash = __import__("hashlib").sha256(session_token.encode()).hexdigest()
+    expires_at = int(__import__("time").time()) + 60
+    with auth_store._connect() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS websocket_tickets (
+                ticket_hash TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL,
+                session_token_hash TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                consumed_at INTEGER
+            )
+        """)
+        conn.execute(
+            "INSERT INTO websocket_tickets(ticket_hash,account_id,session_token_hash,expires_at) VALUES(?,?,?,?)",
+            (ticket_hash, account["id"], session_hash, expires_at),
+        )
+    return {"ticket": ticket, "expires_in": 60, "one_time": True}
+
+
+@app.websocket("/api/v1/simulation/stream")
+async def simulation_stream(websocket: WebSocket, world_id: str, ticket: str):
+    ticket_hash = __import__("hashlib").sha256(ticket.encode()).hexdigest()
+    now = int(__import__("time").time())
+    account = None
+    with auth_store._connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS websocket_tickets (
+                ticket_hash TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL,
+                session_token_hash TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                consumed_at INTEGER
+            )
+        """)
+        row = conn.execute("""
+            SELECT t.account_id FROM websocket_tickets t
+            JOIN auth_sessions s ON s.token_hash=t.session_token_hash
+            JOIN auth_accounts a ON a.id=t.account_id
+            WHERE t.ticket_hash=? AND t.expires_at>? AND t.consumed_at IS NULL
+              AND s.revoked_at IS NULL AND s.expires_at>? AND a.enabled=1
+        """, (ticket_hash, now, now)).fetchone()
+        if row:
+            conn.execute(
+                "UPDATE websocket_tickets SET consumed_at=? WHERE ticket_hash=? AND consumed_at IS NULL",
+                (now, ticket_hash),
+            )
+            account = row["account_id"]
+    if not account or not world_id or len(world_id) > 128:
+        await websocket.close(code=4401)
+        return
+    await simulation_socket_hub.connect(world_id, websocket)
+    try:
+        while True:
+            message = await websocket.receive_text()
+            if message == "PING":
+                await websocket.send_json({"message_type": "PONG", "message_version": 1})
+    except WebSocketDisconnect:
+        simulation_socket_hub.disconnect(world_id, websocket)
+
 
 @app.post("/api/auth/bootstrap")
 def bootstrap_first_admin(request: AccountBootstrapRequest):
@@ -401,6 +575,7 @@ class ContentInspectRequest(BaseModel):
     content: str = Field(max_length=12 * 1024 * 1024)
     source_kind: str = Field(default="USER_PROVIDED", max_length=64)
     evidence_status: str = Field(default="P-PENDING", max_length=32)
+    semantic_version: str = Field(default="1.0.0", max_length=32)
 
 class ContentIngestRequest(ContentInspectRequest):
     source_reference: str = Field(default="", max_length=2048)
@@ -491,6 +666,52 @@ def ingest_content_batch(request: ContentBatchIngestRequest):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+@app.get("/api/v1/spatial/coordinate-system")
+def get_spatial_coordinate_system():
+    return describe_coordinate_system()
+
+
+@app.post("/api/v1/spatial/convert-distance")
+def convert_spatial_distance(payload: dict):
+    try:
+        return {
+            "value": convert_distance(payload.get("value"), payload.get("from_unit"), payload.get("to_unit")),
+            "from_unit": payload.get("from_unit"),
+            "to_unit": payload.get("to_unit"),
+        }
+    except CoordinateValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/spatial/world-to-scene")
+def convert_world_to_scene(payload: dict):
+    try:
+        return {
+            "position": world_to_scene(
+                payload.get("position", {}), payload.get("origin", {}),
+                payload.get("scene_units_per_meter"),
+            ),
+            "coordinate_frame": "origin-relative-local",
+        }
+    except CoordinateValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/spatial/scene-to-world")
+def convert_scene_to_world(payload: dict):
+    try:
+        return {
+            "position": scene_to_world(
+                payload.get("position", {}), payload.get("origin", {}),
+                payload.get("scene_units_per_meter"),
+            ),
+            "coordinate_frame": "physical-world",
+            "unit": "m",
+        }
+    except CoordinateValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @app.get("/api/v1/content/records")
 def list_content_records(status: str | None = None, keyword: str | None = Query(default=None, max_length=120), limit: int = Query(default=50, ge=1, le=200)):
     return {"items": content_store.list_records(status, limit, keyword)}
@@ -522,6 +743,29 @@ def check_content_manifest():
     if not manifest_path.exists():
         raise HTTPException(status_code=503, detail="迁移清单文件不存在")
     return validate_manifest(load_manifest(manifest_path))
+
+
+@app.post("/api/v1/world/test-fixtures/{world_id}")
+def create_test_world_fixture(
+    world_id: str,
+    authorization: str = Header(default="", alias="Authorization"),
+):
+    """仅管理员可生成隔离测试宇宙；不会写入正式设定档案。"""
+    _require_admin_token(authorization)
+    try:
+        return seed_test_universe(world_id, content_store, world_event_store)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (RuntimeError, EventValidationError, EventConflictError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/test-fixtures/{world_id}")
+def read_test_world_fixture(world_id: str):
+    try:
+        return get_test_universe(world_id, content_store, world_event_store)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/api/v1/world/entities")
@@ -659,3 +903,479 @@ def list_character_affiliations(character_entity_id: str):
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+
+
+# 世界事件执行接口（V0.2.28）
+@app.post("/api/v1/simulation/events")
+def submit_world_event(request: WorldEventSubmitRequest):
+    try:
+        return world_event_store.submit_event(
+            request.world_id, request.entity_id, request.event_type, request.payload,
+            request.idempotency_key, request.expected_state_version,
+            request.scheduled_tick, request.priority,
+        )
+    except EventValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except EventConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/simulation/worlds/{world_id}/ticks/{tick}/execute")
+async def execute_simulation_tick(world_id: str, tick: int):
+    try:
+        result = world_event_store.run_tick(world_id, tick)
+        for event in result["events"]:
+            if event["status"] == "SUCCEEDED":
+                await publish_entity_state(world_id, event["entity_id"], tick=tick, event_id=event["event_id"])
+        return result
+    except EventValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except EventConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/simulation/worlds/{world_id}/ticks/{tick}/snapshot")
+def create_simulation_snapshot(world_id: str, tick: int):
+    try:
+        return world_event_store.create_snapshot(world_id, tick)
+    except EventValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except EventConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/simulation/snapshots/{snapshot_id}")
+def get_simulation_snapshot(snapshot_id: str):
+    snapshot = world_event_store.get_snapshot(snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="模拟快照不存在")
+    return snapshot
+
+
+@app.get("/api/v1/simulation/snapshots/{snapshot_id}/diff")
+def get_simulation_snapshot_diff(snapshot_id: str):
+    result = world_event_store.get_snapshot_diff(snapshot_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="模拟快照不存在")
+    return result
+
+
+@app.get("/api/v1/simulation/worlds/{world_id}/timeline")
+def get_simulation_timeline(
+    world_id: str,
+    entity_id: str | None = Query(default=None, max_length=128),
+    limit: int = Query(default=200, ge=1, le=500),
+):
+    try:
+        return {
+            "world_id": world_id,
+            "entity_id": entity_id,
+            "events": world_event_store.list_world_timeline(world_id, entity_id, limit),
+            "read_only": True,
+        }
+    except EventValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/simulation/worlds/{world_id}/entities/{entity_id}/replay")
+def replay_simulation_entity_state(
+    world_id: str,
+    entity_id: str,
+    state_version: int | None = Query(default=None, ge=0),
+):
+    try:
+        return world_event_store.replay_entity_state(world_id, entity_id, state_version)
+    except EventValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/simulation/snapshots/{snapshot_id}/restore")
+async def restore_simulation_snapshot(snapshot_id: str, request: SnapshotRestoreRequest):
+    try:
+        result = world_event_store.restore_snapshot(snapshot_id, request.restore_key)
+        for item in result["restored_entities"]:
+            await publish_entity_state(result["world_id"], item["entity_id"], tick=result["tick"], event_id=item["event_id"], message_type="ENTITY_STATE_RESTORED")
+        return result
+    except EventValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except EventNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except EventConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/simulation/events/{event_id}")
+def get_world_event(event_id: str):
+    event = world_event_store.get_event(event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="世界事件不存在")
+    return event
+
+
+@app.post("/api/v1/simulation/events/{event_id}/execute")
+async def execute_world_event(event_id: str):
+    try:
+        result = world_event_store.execute_event(event_id)
+        if result["status"] == "SUCCEEDED":
+            await publish_entity_state(result["world_id"], result["entity_id"], event_id=event_id)
+        return result
+    except EventNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except EventConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/simulation/events/{event_id}/cancel")
+def cancel_world_event(event_id: str):
+    try:
+        return world_event_store.cancel_event(event_id)
+    except EventNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except EventConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/simulation/entities/{entity_id}/state")
+def get_simulation_entity_state(entity_id: str, world_id: str = Query(min_length=1, max_length=128)):
+    return world_event_store.get_entity_state(world_id, entity_id)
+
+
+@app.get("/api/v1/simulation/entities/{entity_id}/state/versions")
+def get_simulation_entity_state_versions(entity_id: str, world_id: str = Query(min_length=1, max_length=128)):
+    return {"items": world_event_store.list_state_versions(world_id, entity_id)}
+@app.get("/api/v1/spatial/hierarchy")
+def get_spatial_hierarchy_contract():
+    return describe_spatial_hierarchy()
+
+
+@app.post("/api/v1/spatial/compose-hierarchy")
+def compose_spatial_hierarchy(payload: dict):
+    try:
+        return compose_hierarchical_position(payload.get("frames"))
+    except SpatialHierarchyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/simulation/worlds/{world_id}/clock")
+def get_world_clock(world_id: str):
+    try:
+        return world_clock_store.get(world_id)
+    except WorldClockError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.put("/api/v1/simulation/worlds/{world_id}/clock")
+def configure_world_clock(world_id: str, request: WorldClockConfigureRequest):
+    try:
+        return world_clock_store.configure(
+            world_id, paused=request.paused, rate=request.rate,
+            expected_version=request.expected_version,
+        )
+    except WorldClockError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/simulation/worlds/{world_id}/clock/advance")
+async def advance_world_clock(world_id: str, request: WorldClockAdvanceRequest):
+    try:
+        current = world_clock_store.get(world_id)
+        if not current["paused"]:
+            raise WorldClockError("自动运行状态下禁止手动推进；请先暂停世界时钟")
+        if request.expected_version is not None and request.expected_version != current["version"]:
+            raise WorldClockError("世界时钟版本冲突，请重新读取后再操作")
+        next_tick = current["tick"] + 1
+        simulation = world_event_store.run_tick(world_id, next_tick)
+        updated = world_clock_store.advance_completed_tick(
+            world_id, next_tick, request.seconds_per_tick, current["version"],
+        )
+        for event in simulation["events"]:
+            if event["status"] == "SUCCEEDED":
+                await publish_entity_state(world_id, event["entity_id"], tick=next_tick, event_id=event["event_id"])
+        return {"clock": updated, "simulation": simulation, "audit_recorded": True}
+    except EventValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (EventConflictError, WorldClockError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/simulation/worlds/{world_id}/clock/audit")
+def get_world_clock_audit(world_id: str, limit: int = Query(default=100, ge=1, le=500)):
+    try:
+        return {"world_id": world_id, "items": world_clock_store.list_audit(world_id, limit), "read_only": True}
+    except WorldClockError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@app.put("/api/v1/spatial/worlds/{world_id}/frames/{frame_id}")
+def put_spatial_reference_frame(world_id: str, frame_id: str, request: SpatialFrameRequest):
+    try:
+        return spatial_frame_store.put_frame(
+            world_id, frame_id, request.level, request.position, request.unit,
+            request.parent_frame_id, request.entity_id, request.source_reference,
+            request.orientation,
+        )
+    except SpatialFrameError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/spatial/worlds/{world_id}/frames")
+def list_spatial_reference_frames(
+    world_id: str,
+    parent_frame_id: str | None = Query(default=None, max_length=128),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
+    try:
+        result = spatial_frame_store.list_frames_page(world_id, parent_frame_id, limit, offset)
+        return {"world_id": world_id, **result}
+    except SpatialFrameError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/spatial/worlds/{world_id}/frames/{frame_id}/subtree")
+def get_spatial_reference_frame_subtree(
+    world_id: str,
+    frame_id: str,
+    max_depth: int = Query(default=8, ge=0, le=8),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
+    try:
+        return {
+            "world_id": world_id,
+            **spatial_frame_store.list_subtree_page(world_id, frame_id, max_depth, limit, offset),
+        }
+    except SpatialFrameError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/spatial/worlds/{world_id}/frames/{frame_id}/tiles")
+def query_spatial_child_tiles(
+    world_id: str,
+    frame_id: str,
+    min_x: str = Query(..., min_length=1, max_length=100),
+    max_x: str = Query(..., min_length=1, max_length=100),
+    min_y: str = Query(..., min_length=1, max_length=100),
+    max_y: str = Query(..., min_length=1, max_length=100),
+    min_z: str = Query(..., min_length=1, max_length=100),
+    max_z: str = Query(..., min_length=1, max_length=100),
+    tile_size_m: str = Query(default="1000000", min_length=1, max_length=100),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    candidate_offset: int = Query(default=0, ge=0),
+):
+    try:
+        return spatial_frame_store.query_child_tiles(
+            world_id, frame_id,
+            {"min_x": min_x, "max_x": max_x, "min_y": min_y,
+             "max_y": max_y, "min_z": min_z, "max_z": max_z},
+            tile_size_m, limit, offset, candidate_offset=candidate_offset,
+        )
+    except SpatialFrameError as exc:
+        raise HTTPException(status_code=404 if "不存在" in str(exc) else 422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/spatial/worlds/{world_id}/frames/{frame_id}/position")
+def get_spatial_reference_frame_position(world_id: str, frame_id: str):
+    try:
+        return spatial_frame_store.compose_position(world_id, frame_id)
+    except SpatialFrameError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+@app.get("/api/v1/spatial/worlds/{world_id}/frames/{frame_id}/relative-position")
+def get_spatial_relative_reference_frame_position(
+    world_id: str,
+    frame_id: str,
+    origin_frame_id: str = Query(..., min_length=1, max_length=128),
+):
+    try:
+        return spatial_frame_store.compose_relative_position(world_id, frame_id, origin_frame_id)
+    except SpatialFrameError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/spatial/worlds/{world_id}/relative-positions")
+def get_spatial_relative_reference_frame_positions(
+    world_id: str, request: SpatialRelativeBatchRequest,
+):
+    try:
+        return spatial_frame_store.compose_relative_positions(
+            world_id, request.frame_ids, request.origin_frame_id,
+        )
+    except SpatialFrameError as exc:
+        status = 404 if "不存在" in str(exc) else 422
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/spatial/schema")
+def get_spatial_schema_status():
+    return spatial_frame_store.schema_status()
+
+
+class WorldRuleCreateRequest(BaseModel):
+    rule_code: str = Field(min_length=3, max_length=64)
+    name: str = Field(min_length=1, max_length=160)
+    system: str = Field(pattern="^(REAL|XUANJIE|HYBRID)$")
+    category: str = Field(min_length=1, max_length=64)
+    description: str = Field(default="", max_length=8000)
+    priority: int = Field(default=100, ge=0, le=1000)
+    scope: dict = Field(default_factory=dict)
+    parameters: dict = Field(default_factory=dict)
+    cost: dict = Field(default_factory=dict)
+    effect: dict = Field(default_factory=dict)
+    bridge: dict | None = None
+    source_reference: str = Field(default="", max_length=2048)
+    evidence_status: str = Field(default="P-PENDING", max_length=32)
+
+
+class WorldRuleTransitionRequest(BaseModel):
+    action: str = Field(pattern="^(SUBMIT|APPROVE|REJECT|PUBLISH|RETIRE)$")
+    note: str = Field(default="", max_length=4000)
+
+
+def _world_rule_actor(authorization: str) -> str:
+    supplied = _bearer_value(authorization)
+    account = auth_store.resolve_session(supplied) if supplied else None
+    if account:
+        return account["username"]
+    role = _resolve_legacy_role(supplied) if supplied else None
+    return f"LEGACY_{role}" if role else "UNKNOWN"
+
+
+@app.post("/api/v1/world/rules")
+def create_world_rule(
+    request: WorldRuleCreateRequest,
+    authorization: str = Header(default="", alias="Authorization"),
+):
+    try:
+        item = world_rule_store.create_rule(request.model_dump(), actor=_world_rule_actor(authorization))
+        return {**item, "canon_write_allowed": False,
+                "message": "规则已进入草稿区；当前仅登记与校验，不会执行或写入正式世界档案。"}
+    except RuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/rules")
+def list_world_rules(
+    system: str | None = Query(default=None, max_length=16),
+    lifecycle_status: str | None = Query(default=None, max_length=16),
+    category: str | None = Query(default=None, max_length=64),
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    try:
+        return {**world_rule_store.list_rules(system, lifecycle_status, category, limit, offset),
+                "canon_write_allowed": False}
+    except RuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/rules/{rule_id}")
+def get_world_rule(rule_id: str):
+    item = world_rule_store.get_rule(rule_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="规则不存在")
+    return {**item, "canon_write_allowed": False}
+
+
+@app.get("/api/v1/world/rules/{rule_id}/conflicts")
+def get_world_rule_conflicts(rule_id: str):
+    try:
+        return {"rule_id": rule_id, "items": world_rule_store.find_conflicts(rule_id),
+                "canon_write_allowed": False,
+                "note": "当前检测同体系、同类别、同作用范围、同优先级的精确冲突；不等同于完整语义冲突分析。"}
+    except RuleNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/rules/{rule_id}/audit")
+def get_world_rule_audit(rule_id: str, limit: int = Query(default=100, ge=1, le=500)):
+    try:
+        return {"items": world_rule_store.audit_history(rule_id, limit), "canon_write_allowed": False}
+    except RuleNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/world/rules/{rule_id}/transition")
+def transition_world_rule(
+    rule_id: str,
+    request: WorldRuleTransitionRequest,
+    authorization: str = Header(default="", alias="Authorization"),
+):
+    _require_admin_token(authorization)
+    try:
+        item = world_rule_store.transition(
+            rule_id, request.action, actor=_world_rule_actor(authorization), note=request.note,
+        )
+        return {**item, "canon_write_allowed": False,
+                "message": "规则审核状态已更新；本接口不执行规则，也不修改正式世界状态。"}
+    except RuleNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class WorldRuleDependencyRequest(BaseModel):
+    depends_on_rule_id: str = Field(min_length=1, max_length=128)
+    min_version: int = Field(default=1, ge=1)
+    max_version: int | None = Field(default=None, ge=1)
+
+
+@app.post("/api/v1/world/rules/{rule_id}/dependencies")
+def add_world_rule_dependency(
+    rule_id: str,
+    request: WorldRuleDependencyRequest,
+    authorization: str = Header(default="", alias="Authorization"),
+):
+    _require_admin_token(authorization)
+    try:
+        return world_rule_dependency_store.add_dependency(
+            rule_id, request.depends_on_rule_id, request.min_version, request.max_version,
+        )
+    except RuleDependencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuleDependencyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/rules/{rule_id}/dependencies")
+def list_world_rule_dependencies(rule_id: str):
+    try:
+        return world_rule_dependency_store.list_dependencies(rule_id)
+    except RuleDependencyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/rules/{rule_id}/dependency-resolution")
+def resolve_world_rule_dependencies(
+    rule_id: str,
+    require_published: bool = Query(default=False),
+):
+    try:
+        return world_rule_dependency_store.resolve(rule_id, require_published=require_published)
+    except RuleDependencyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/rules/{rule_id}/versions")
+def list_world_rule_versions(rule_id: str, limit: int = Query(default=50, ge=1, le=200)):
+    try:
+        return {"rule_id": rule_id, "items": world_rule_store.list_published_versions(rule_id, limit),
+                "immutable": True, "execution_implemented": False}
+    except RuleNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/rules/{rule_id}/versions/{semantic_version}")
+def get_world_rule_version(rule_id: str, semantic_version: str):
+    item = world_rule_store.get_published_version(rule_id, semantic_version)
+    if not item:
+        raise HTTPException(status_code=404, detail="指定语义版本的已发布快照不存在")
+    return {**item, "execution_implemented": False}

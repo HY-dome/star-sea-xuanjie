@@ -7,6 +7,7 @@ import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from contextlib import closing
 
 
 def verify_database(path: str | Path) -> dict:
@@ -14,7 +15,7 @@ def verify_database(path: str | Path) -> dict:
     if not db.is_file():
         return {"valid": False, "path": str(db), "message": "数据库文件不存在"}
     try:
-        with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=30) as conn:
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=30)) as conn:
             integrity_rows = [row[0] for row in conn.execute("PRAGMA integrity_check")]
             foreign_key_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
             tables = [row[0] for row in conn.execute(
@@ -38,9 +39,10 @@ def _copy_sqlite_snapshot(source: Path, destination: Path) -> None:
     os.close(fd)
     temporary = Path(temp_name)
     try:
-        with sqlite3.connect(source, timeout=30) as source_conn, sqlite3.connect(temporary, timeout=30) as target_conn:
-            source_conn.backup(target_conn, pages=256, sleep=0.05)
-            target_conn.commit()
+        with closing(sqlite3.connect(source, timeout=30)) as source_conn, closing(sqlite3.connect(temporary, timeout=30)) as target_conn:
+            with source_conn, target_conn:
+                source_conn.backup(target_conn, pages=256, sleep=0.05)
+                target_conn.commit()
         checked = verify_database(temporary)
         if not checked["valid"]:
             raise RuntimeError(f"SQLite 快照校验失败：{checked}")
