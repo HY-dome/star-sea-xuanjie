@@ -83,6 +83,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   camera.lookAt(cameraTargetRef.current)
   const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5))
+  renderer.domElement.style.touchAction='none'
   renderer.setSize(el.clientWidth,el.clientHeight)
   renderer.outputColorSpace=THREE.SRGBColorSpace
   if(cameraNeedsTransform)renderer.domElement.style.visibility='hidden'
@@ -98,6 +99,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
    renderer.resetState()
    renderer.setSize(el.clientWidth,el.clientHeight)
    camera.updateProjectionMatrix()
+   updateLodDistances()
    setGraphicsStatus('ready')
    scheduleViewport()
   }
@@ -149,11 +151,23 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
    return {pivot,mesh,meshes,lod,b}
   })
   objectsRef.current=objects
+  const updateLodDistances=()=>{
+   const viewportHeight=Math.max(1,renderer.domElement.clientHeight)
+   const focalPixels=viewportHeight/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)))
+   objects.forEach(object=>{
+    const radius=Math.max(.035,object.b.size)
+    if(object.lod.levels.length>=3){
+     object.lod.levels[1].distance=Math.max(.5,radius*focalPixels/32)
+     object.lod.levels[2].distance=Math.max(1,radius*focalPixels/8)
+    }
+   })
+  }
+  updateLodDistances()
   const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2()
   const click=(e:MouseEvent)=>{const r=renderer.domElement.getBoundingClientRect();pointer.x=((e.clientX-r.left)/r.width)*2-1;pointer.y=-((e.clientY-r.top)/r.height)*2+1;raycaster.setFromCamera(pointer,camera);const hit=raycaster.intersectObjects(objects.map(o=>o.pivot),true)[0];if(hit)state.current.onSelect(hit.object.userData.body as Body)}
   renderer.domElement.addEventListener('click',click)
   let frame=0, time=0, raf=0, dragging=false, lastX=0,lastY=0
-  const down=(e:PointerEvent)=>{dragging=true;lastX=e.clientX;lastY=e.clientY}
+  const down=(e:PointerEvent)=>{dragging=true;lastX=e.clientX;lastY=e.clientY;renderer.domElement.setPointerCapture(e.pointerId)}
   const move=(e:PointerEvent)=>{if(!dragging)return;group.rotation.y+=(e.clientX-lastX)*.005;group.rotation.x+=(e.clientY-lastY)*.005;lastX=e.clientX;lastY=e.clientY}
   let viewportTimer:number|undefined
   const reportViewport=()=>{
@@ -219,7 +233,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   }else{
    setCameraFrameStatus({frameId:activeSpatialFrameId??'',status:'ready'})
   }
-  const up=()=>{dragging=false;scheduleViewport()}
+  const up=(e:PointerEvent)=>{dragging=false;if(renderer.domElement.hasPointerCapture(e.pointerId))renderer.domElement.releasePointerCapture(e.pointerId);scheduleViewport()}
   renderer.domElement.addEventListener('pointerdown',down);window.addEventListener('pointermove',move);window.addEventListener('pointerup',up)
   const wheel=(e:WheelEvent)=>{camera.position.z=THREE.MathUtils.clamp(camera.position.z+e.deltaY*.012,5,45);scheduleViewport()}
   el.addEventListener('wheel',wheel,{passive:true})
@@ -253,7 +267,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
    stars.rotation.y+=.00008
    renderer.render(scene,camera);frame++
   };animate()
-  const resize=()=>{if(!el.isConnected)return;camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight)}
+  const resize=()=>{if(!el.isConnected)return;camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight);updateLodDistances()}
   const observer=new ResizeObserver(resize);observer.observe(el)
   return ()=>{objectsRef.current=[];if(cameraRef.current)cameraCarryRef.current={position:group.worldToLocal(cameraRef.current.position.clone()),target:group.worldToLocal(cameraTargetRef.current.clone()),up:group.worldToLocal(cameraRef.current.position.clone().add(cameraRef.current.up)).sub(group.worldToLocal(cameraRef.current.position.clone())).normalize(),activeFrameId:cameraTransformCompleted?cameraActiveFrameRef.current:carriedCamera?.activeFrameId,metersPerSceneUnit:cameraTransformCompleted?spatialMetersPerSceneUnit:(carriedCamera?.metersPerSceneUnit??spatialMetersPerSceneUnit)};cameraRef.current=null;cameraTransformAbort.abort();if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('webglcontextlost',handleContextLost);renderer.domElement.removeEventListener('webglcontextrestored',handleContextRestored);renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);el.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);const geometries=new Set<THREE.BufferGeometry>();const materials=new Set<THREE.Material>();scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){if(!geometries.has(o.geometry)){geometries.add(o.geometry);o.geometry.dispose()}const m=o.material;for(const material of (Array.isArray(m)?m:[m]))if(!materials.has(material)){materials.add(material);material.dispose()}}})}
  },[visibleBodies,spatialTileSizeM,spatialMetersPerSceneUnit,activeSpatialFrameId])
