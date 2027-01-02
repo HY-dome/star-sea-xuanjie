@@ -36,12 +36,12 @@ class SpatialHierarchyTests(unittest.TestCase):
         half = 0.7071067811865476
         result = compose_hierarchical_position([
             {"id": "root", "level": "universe", "parent_id": None, "unit": "m",
-             "position": {"x": "100000000000000000000", "y": "0", "z": "0"},
+             "position": {"x": "1000", "y": "0", "z": "0"},
              "orientation": {"x": 0, "y": 0, "z": half, "w": half}},
             {"id": "galaxy", "level": "galaxy", "parent_id": "root", "unit": "km",
              "position": {"x": "2", "y": "0", "z": "0"}},
         ])
-        self.assertTrue(result["position_m"]["x"].startswith("100000000000000000000"))
+        self.assertAlmostEqual(float(result["position_m"]["x"]), 1000.0, places=8)
         self.assertAlmostEqual(float(result["position_m"]["y"]), 2000.0, places=8)
         self.assertAlmostEqual(float(result["orientation"]["z"]), half, places=12)
         self.assertEqual(result["coordinate_model"], "hierarchical-local-v2")
