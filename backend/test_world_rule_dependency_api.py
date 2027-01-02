@@ -6,6 +6,8 @@ from fastapi.testclient import TestClient
 
 import main
 from world_rule_registry import WorldRuleStore
+from account_auth import AccountAuthStore
+from content_ingest import ContentStore
 from world_rule_dependencies import RuleDependencyStore
 
 
@@ -13,17 +15,19 @@ class RuleDependencyApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = Path(self.tmp.name) / "api.sqlite3"
-        self.old = (main.world_rule_store, getattr(main, "world_rule_dependency_store", None))
+        self.old = (main.world_rule_store, getattr(main, "world_rule_dependency_store", None), main.auth_store, main.content_store)
         self.token = "rule-dependency-admin-" + "a" * 40
         self.previous = os.environ.get("XUANJIE_ADMIN_TOKEN")
         os.environ["XUANJIE_ADMIN_TOKEN"] = self.token
         main.world_rule_store = WorldRuleStore(self.db)
         main.world_rule_dependency_store = RuleDependencyStore(self.db)
+        main.auth_store = AccountAuthStore(self.db)
+        main.content_store = ContentStore(self.db)
         self.client = TestClient(main.app, headers={"Authorization": f"Bearer {self.token}"})
 
     def tearDown(self):
         self.client.close()
-        main.world_rule_store, main.world_rule_dependency_store = self.old
+        main.world_rule_store, main.world_rule_dependency_store, main.auth_store, main.content_store = self.old
         if self.previous is None:
             os.environ.pop("XUANJIE_ADMIN_TOKEN", None)
         else:
