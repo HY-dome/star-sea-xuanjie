@@ -1106,9 +1106,15 @@ def put_spatial_reference_frame(world_id: str, frame_id: str, request: SpatialFr
 
 
 @app.get("/api/v1/spatial/worlds/{world_id}/frames")
-def list_spatial_reference_frames(world_id: str, parent_frame_id: str | None = Query(default=None, max_length=128)):
+def list_spatial_reference_frames(
+    world_id: str,
+    parent_frame_id: str | None = Query(default=None, max_length=128),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
     try:
-        return {"world_id": world_id, "items": spatial_frame_store.list_frames(world_id, parent_frame_id)}
+        result = spatial_frame_store.list_frames_page(world_id, parent_frame_id, limit, offset)
+        return {"world_id": world_id, **result}
     except SpatialFrameError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
