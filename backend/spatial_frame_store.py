@@ -45,6 +45,8 @@ class SpatialFrameStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_spatial_frames_parent
                     ON spatial_reference_frames(world_id, parent_frame_id);
+                CREATE INDEX IF NOT EXISTS idx_spatial_frames_parent_frame
+                    ON spatial_reference_frames(world_id, parent_frame_id, frame_id);
                 CREATE INDEX IF NOT EXISTS idx_spatial_frames_entity
                     ON spatial_reference_frames(world_id, entity_id);
             """)
