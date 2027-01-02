@@ -1005,3 +1005,65 @@ def get_simulation_entity_state(entity_id: str, world_id: str = Query(min_length
 @app.get("/api/v1/simulation/entities/{entity_id}/state/versions")
 def get_simulation_entity_state_versions(entity_id: str, world_id: str = Query(min_length=1, max_length=128)):
     return {"items": world_event_store.list_state_versions(world_id, entity_id)}
+@app.get("/api/v1/spatial/hierarchy")
+def get_spatial_hierarchy_contract():
+    return describe_spatial_hierarchy()
+
+
+@app.post("/api/v1/spatial/compose-hierarchy")
+def compose_spatial_hierarchy(payload: dict):
+    try:
+        return compose_hierarchical_position(payload.get("frames"))
+    except SpatialHierarchyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/simulation/worlds/{world_id}/clock")
+def get_world_clock(world_id: str):
+    try:
+        return world_clock_store.get(world_id)
+    except WorldClockError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.put("/api/v1/simulation/worlds/{world_id}/clock")
+def configure_world_clock(world_id: str, request: WorldClockConfigureRequest):
+    try:
+        return world_clock_store.configure(
+            world_id, paused=request.paused, rate=request.rate,
+            expected_version=request.expected_version,
+        )
+    except WorldClockError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/simulation/worlds/{world_id}/clock/advance")
+async def advance_world_clock(world_id: str, request: WorldClockAdvanceRequest):
+    try:
+        current = world_clock_store.get(world_id)
+        if not current["paused"]:
+            raise WorldClockError("自动运行状态下禁止手动推进；请先暂停世界时钟")
+        if request.expected_version is not None and request.expected_version != current["version"]:
+            raise WorldClockError("世界时钟版本冲突，请重新读取后再操作")
+        next_tick = current["tick"] + 1
+        simulation = world_event_store.run_tick(world_id, next_tick)
+        updated = world_clock_store.advance_completed_tick(
+            world_id, next_tick, request.seconds_per_tick, current["version"],
+        )
+        for event in simulation["events"]:
+            if event["status"] == "SUCCEEDED":
+                await publish_entity_state(world_id, event["entity_id"], tick=next_tick, event_id=event["event_id"])
+        return {"clock": updated, "simulation": simulation, "audit_recorded": True}
+    except EventValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (EventConflictError, WorldClockError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/simulation/worlds/{world_id}/clock/audit")
+def get_world_clock_audit(world_id: str, limit: int = Query(default=100, ge=1, le=500)):
+    try:
+        return {"world_id": world_id, "items": world_clock_store.list_audit(world_id, limit), "read_only": True}
+    except WorldClockError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+\n
