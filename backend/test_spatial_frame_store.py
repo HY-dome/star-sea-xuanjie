@@ -233,5 +233,17 @@ class SpatialFrameStoreTests(unittest.TestCase):
         self.assertEqual(len(set(collected)), 1000)
         self.assertEqual(candidate_offset, 1000)
 
+
+    def test_spatial_child_scan_uses_stable_covering_index(self):
+        self.store.put_frame(self.world, "root", "universe", {"x": 0, "y": 0, "z": 0})
+        with self.store._connect() as conn:
+            plan = conn.execute(
+                "EXPLAIN QUERY PLAN SELECT * FROM spatial_reference_frames "
+                "WHERE world_id=? AND parent_frame_id=? ORDER BY frame_id LIMIT ? OFFSET ?",
+                (self.world, "root", 100, 0),
+            ).fetchall()
+        details = " ".join(row["detail"] for row in plan)
+        self.assertIn("idx_spatial_frames_parent_frame", details)
+
 if __name__ == "__main__":
     unittest.main()
