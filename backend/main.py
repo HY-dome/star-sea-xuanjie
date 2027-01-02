@@ -11,6 +11,10 @@ from account_auth import AccountAuthStore
 from mfa_security import MFAConfigurationError
 from world_event_engine import WorldEventStore, EventValidationError, EventConflictError, EventNotFoundError
 from test_world_seed import seed_test_universe, get_test_universe
+from spatial_coordinates import (
+    CoordinateValidationError, convert_distance, describe_coordinate_system,
+    scene_to_world, world_to_scene,
+)
 
 from content_ingest import ContentStore, inspect_content, load_manifest, validate_manifest
 
@@ -623,6 +627,52 @@ def ingest_content_batch(request: ContentBatchIngestRequest):
                 "message": "整批资料已保存至审核区；未写入正式世界档案。"}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@app.get("/api/v1/spatial/coordinate-system")
+def get_spatial_coordinate_system():
+    return describe_coordinate_system()
+
+
+@app.post("/api/v1/spatial/convert-distance")
+def convert_spatial_distance(payload: dict):
+    try:
+        return {
+            "value": convert_distance(payload.get("value"), payload.get("from_unit"), payload.get("to_unit")),
+            "from_unit": payload.get("from_unit"),
+            "to_unit": payload.get("to_unit"),
+        }
+    except CoordinateValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/spatial/world-to-scene")
+def convert_world_to_scene(payload: dict):
+    try:
+        return {
+            "position": world_to_scene(
+                payload.get("position", {}), payload.get("origin", {}),
+                payload.get("scene_units_per_meter"),
+            ),
+            "coordinate_frame": "origin-relative-local",
+        }
+    except CoordinateValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/spatial/scene-to-world")
+def convert_scene_to_world(payload: dict):
+    try:
+        return {
+            "position": scene_to_world(
+                payload.get("position", {}), payload.get("origin", {}),
+                payload.get("scene_units_per_meter"),
+            ),
+            "coordinate_frame": "physical-world",
+            "unit": "m",
+        }
+    except CoordinateValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
 
 @app.get("/api/v1/content/records")
 def list_content_records(status: str | None = None, keyword: str | None = Query(default=None, max_length=120), limit: int = Query(default=50, ge=1, le=200)):
