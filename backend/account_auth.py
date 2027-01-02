@@ -2,6 +2,7 @@
 from __future__ import annotations
 import hashlib, hmac, json, re, secrets, sqlite3, time
 from pathlib import Path
+from contextlib import contextmanager
 from mfa_security import (MFAConfigurationError, decrypt_totp_secret, encrypt_totp_secret, generate_recovery_codes, generate_totp_secret, hash_recovery_code, provisioning_uri, verify_recovery_code, verify_totp, matching_totp_step)
 
 PBKDF2_ITERATIONS = 600_000
@@ -18,11 +19,16 @@ class AccountAuthStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 
+    @contextmanager
     def _connect(self):
         conn = sqlite3.connect(self.db_path, timeout=10)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
-        return conn
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _init_db(self):
         with self._connect() as conn:
