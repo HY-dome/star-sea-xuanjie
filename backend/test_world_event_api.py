@@ -281,6 +281,13 @@ class WorldEventApiTests(unittest.TestCase):
         finally:
             session_client.close()
 
+        from starlette.websockets import WebSocketDisconnect
+        with self.assertRaises(WebSocketDisconnect):
+            with session_client.websocket_connect(
+                f"/api/v1/simulation/stream?world_id={self.world_id}&ticket={ticket}"
+            ):
+                pass
+
     def test_http_snapshot_create_inspect_and_idempotent_restore(self):
         initial = self.client.post(
             "/api/v1/simulation/events",
