@@ -3,12 +3,12 @@ import * as THREE from 'three'
 import { bodies, type Body } from './data'
 import { openSimulationStream, type SimulationStreamMessage } from './simulationStream'
 
-export default function Universe({mode, running, speed, onSelect, worldId, sceneBodies, onSimulationUpdate}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;sceneBodies?:Body[];onSimulationUpdate?:(message:SimulationStreamMessage)=>void}) {
+export default function Universe({mode, running, speed, onSelect, worldId, sceneBodies, onSimulationUpdate, onStreamConnected}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;sceneBodies?:Body[];onSimulationUpdate?:(message:SimulationStreamMessage)=>void;onStreamConnected?:()=>void}) {
  const host=useRef<HTMLDivElement>(null)
  const objectsRef=useRef<{mesh:THREE.Mesh;pivot:THREE.Group;b:Body}[]>([])
  const visibleBodies=sceneBodies?.length?sceneBodies:bodies
- const state=useRef({running,speed,mode,onSelect,onSimulationUpdate})
- state.current={running,speed,mode,onSelect,onSimulationUpdate}
+ const state=useRef({running,speed,mode,onSelect,onSimulationUpdate,onStreamConnected})
+ state.current={running,speed,mode,onSelect,onSimulationUpdate,onStreamConnected}
  useEffect(()=>{
   if(!host.current) return
   const el=host.current
@@ -91,7 +91,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
    }
    state.current.onSimulationUpdate?.(message)
   }).then(close=>{
-   if(active)disconnect=close
+   if(active){disconnect=close;state.current.onStreamConnected?.()}
    else close()
   }).catch(error=>state.current.onSimulationUpdate?.({
    message_version:1,message_id:'connection-error',message_type:'STREAM_ERROR',
