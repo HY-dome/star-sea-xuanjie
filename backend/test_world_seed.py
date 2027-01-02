@@ -66,7 +66,7 @@ def seed_test_universe(
         parent_key = entity["parent_key"]
         if parent_key:
             parent = entities[parent_key]
-            relation = "LOCATED_IN" if entity["entity_type"] in {"LOCATION", "CHARACTER"} else "MEMBER_OF"
+            relation = "LOCATED_IN" if entity["entity_type"] in {"LOCATION", "CIVILIZATION"} else "MEMBER_OF"
             if key in {"planet-a", "planet-b"}:
                 relation = "LOCATED_IN"
             if key == "sect":
@@ -132,4 +132,45 @@ def seed_test_universe(
             for entity in entities.values()
         ],
         "relations": relations,
+    }
+
+
+def get_test_universe(
+    world_id: str,
+    content_store: ContentStore,
+    event_store: WorldEventStore,
+) -> dict[str, Any]:
+    world_id = world_id.strip()
+    if not world_id.startswith("XH-TEST-") or len(world_id) > 128:
+        raise ValueError("测试世界编号无效")
+    items = []
+    for entity in content_store.list_entities(limit=200):
+        if not entity["name"].startswith(world_id + "::"):
+            continue
+        state_result = event_store.get_entity_state(world_id, entity["id"])
+        if not state_result.get("exists"):
+            continue
+        state = state_result["state"]
+        items.append({
+            "entityId": entity["id"],
+            "name": state.get("name", entity["name"].split("::", 1)[-1]),
+            "kind": state.get("kind", entity["entity_type"]),
+            "entityType": entity["entity_type"],
+            "parentId": state.get("parent_id"),
+            "distance": float(state.get("orbit_radius", 0.0)),
+            "size": float(state.get("radius", 0.05)),
+            "color": state.get("color", "#9abaff"),
+            "orbit": max(0.0, float(state.get("orbital_period", 0.0))),
+            "phase": (int(state.get("fixture_key", "0")[:6], 16) % 628) / 100.0,
+            "position": state.get("position", {"x": 0, "y": 0, "z": 0}),
+            "description": state.get("description", entity["description"]),
+            "stateVersion": state_result["state_version"],
+        })
+    return {
+        "world_id": world_id,
+        "fixture_version": 1,
+        "isolated": True,
+        "canon_write_allowed": False,
+        "entity_count": len(items),
+        "entities": items,
     }
