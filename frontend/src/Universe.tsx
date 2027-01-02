@@ -4,7 +4,7 @@ import { bodies, type Body } from './data'
 import { openSimulationStream, type SimulationStreamMessage } from './simulationStream'
 import { transformSpatialPoint } from './spatialCamera'
 
-type SpatialViewportBounds = { min_x:string; max_x:string; min_y:string; max_y:string; meters_per_scene_unit:string; key:string }
+type SpatialViewportBounds = { min_x:string; max_x:string; min_y:string; max_y:string; min_z:string; max_z:string; meters_per_scene_unit:string; key:string }
 
 type SpatialSceneFrame = {
  frame_id:string
@@ -138,20 +138,26 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   let viewportTimer:number|undefined
   const reportViewport=()=>{
    camera.updateMatrixWorld();group.updateMatrixWorld(true)
-   const origin=group.worldToLocal(camera.position.clone())
-   const worldForward=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion)
-   const localForward=group.worldToLocal(camera.position.clone().add(worldForward)).sub(origin).normalize()
-   const depth=-origin.z/localForward.z
-   const intersects=Number.isFinite(depth)&&depth>0&&Math.abs(localForward.z)>=1e-8
-   const safeDepth=intersects?depth:Math.max(1,Math.abs(origin.z))
-   const center=intersects?origin.add(localForward.multiplyScalar(safeDepth)):new THREE.Vector3(origin.x,origin.y,0)
-   const halfHeight=safeDepth*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))
-   const halfWidth=halfHeight*camera.aspect
+   const corners:THREE.Vector3[]=[]
+   for(const depth of [-1,1])for(const y of [-1,1])for(const x of [-1,1]){
+    corners.push(group.worldToLocal(new THREE.Vector3(x,y,depth).unproject(camera)))
+   }
    const factor=spatialMetersPerSceneUnit
-   const minX=(center.x-halfWidth)*factor,maxX=(center.x+halfWidth)*factor
-   const minY=(center.y-halfHeight)*factor,maxY=(center.y+halfHeight)*factor
+   const axes=['x','y','z'] as const
+   const minima={x:Infinity,y:Infinity,z:Infinity}
+   const maxima={x:-Infinity,y:-Infinity,z:-Infinity}
+   for(const point of corners)for(const axis of axes){
+    minima[axis]=Math.min(minima[axis],point[axis])
+    maxima[axis]=Math.max(maxima[axis],point[axis])
+   }
    const round=(value:number)=>Math.round(value*100)/100
-   const bounds={min_x:String(Math.floor(minX)),max_x:String(Math.ceil(maxX)),min_y:String(Math.floor(minY)),max_y:String(Math.ceil(maxY)),meters_per_scene_unit:String(factor),key:[round(minX),round(maxX),round(minY),round(maxY)].join(':')}
+   const bounds={
+    min_x:String(Math.floor(minima.x*factor)),max_x:String(Math.ceil(maxima.x*factor)),
+    min_y:String(Math.floor(minima.y*factor)),max_y:String(Math.ceil(maxima.y*factor)),
+    min_z:String(Math.floor(minima.z*factor)),max_z:String(Math.ceil(maxima.z*factor)),
+    meters_per_scene_unit:String(factor),
+    key:axes.flatMap(axis=>[round(minima[axis]*factor),round(maxima[axis]*factor)]).join(':'),
+   }
    state.current.onViewportChange?.(bounds)
   }
   const scheduleViewport=()=>{if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);viewportTimer=window.setTimeout(reportViewport,350)}
