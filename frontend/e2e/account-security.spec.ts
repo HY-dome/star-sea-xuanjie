@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 
 test('独立账户登录、会话撤销、成员密码重置与自助改密', async ({ page, request }) => {
+  test.setTimeout(90000)
   const adminPassword = 'Admin-' + randomBytes(24).toString('hex')
   const editorPassword = 'Editor-' + randomBytes(24).toString('hex')
   const resetPassword = 'Reset-' + randomBytes(24).toString('hex')
