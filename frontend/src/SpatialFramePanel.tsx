@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 type SpatialFrame = {
   frame_id: string
@@ -35,6 +35,11 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
   const [composed, setComposed] = useState<any>(null)
   const [subtree, setSubtree] = useState<{ root_frame_id: string; total: number; items: Array<SpatialFrame & { depth: number }> } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [tileBounds, setTileBounds] = useState({ min_x: '0', max_x: '20000000', min_y: '-1000000', max_y: '1000000', min_z: '-1000000', max_z: '1000000' })
+  const [tileSize, setTileSize] = useState('10000000')
+  const [tileResult, setTileResult] = useState<{ items: Array<SpatialFrame & { tile_key: string; position_m: { x: string; y: string; z: string } }>; matched_count: number; scan_complete: boolean; has_more: boolean; offset: number; limit: number } | null>(null)
+  const tileCache = useRef(new Map<string, { at: number; data: any }>())
+  const tileAbort = useRef<AbortController | null>(null)
 
   const loadFrames = async (requestedOffset = 0, append = false) => {
     try {
@@ -58,7 +63,12 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
   }
 
   useEffect(() => {
+    tileCache.current.clear()
+    setFrames([])
+    setSubtree(null)
+    setTileResult(null)
     void loadFrames()
+    return () => tileAbort.current?.abort()
   }, [worldId])
 
   const saveFrame = async () => {
@@ -106,6 +116,46 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
       setStatus('已载入空间子树：' + id + '，共 ' + data.total + ' 个节点')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : '空间子树读取失败')
+    }
+  }
+
+  const loadTiles = async (offset = 0) => {
+    const parentId = subtree?.root_frame_id || parentFrameId || frames.find(frame => frame.level === 'universe')?.frame_id
+    if (!parentId) {
+      setStatus('请先创建或选择一个父参考系，再查询其局部空间瓦片。')
+      return
+    }
+    const query = new URLSearchParams({ ...tileBounds, tile_size_m: tileSize, limit: '100', offset: String(offset) })
+    const cacheKey = worldId + '|' + parentId + '|' + query.toString()
+    const cached = tileCache.current.get(cacheKey)
+    if (cached && Date.now() - cached.at < 30000) {
+      setTileResult(cached.data)
+      setStatus('已从30秒缓存读取空间瓦片：' + cached.data.items.length + ' 个')
+      return
+    }
+    tileAbort.current?.abort()
+    const controller = new AbortController()
+    tileAbort.current = controller
+    try {
+      const response = await fetch(
+        '/api/v1/spatial/worlds/' + encodeURIComponent(worldId) + '/frames/' +
+        encodeURIComponent(parentId) + '/tiles?' + query.toString(),
+        { signal: controller.signal },
+      )
+      if (!response.ok) throw new Error('空间瓦片查询失败：HTTP ' + response.status)
+      const data = await response.json()
+      if (controller.signal.aborted) return
+      tileCache.current.set(cacheKey, { at: Date.now(), data })
+      while (tileCache.current.size > 64) {
+        const oldest = tileCache.current.keys().next().value
+        if (oldest === undefined) break
+        tileCache.current.delete(oldest)
+      }
+      setTileResult(data)
+      setStatus('空间瓦片已加载：命中 ' + data.matched_count + ' 个子参考系')
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return
+      setStatus(error instanceof Error ? error.message : '空间瓦片加载失败')
     }
   }
 
@@ -161,6 +211,33 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
         <button className="outline-btn" onClick={() => void inspectFrame(item.frame_id)}>查看坐标</button>
       </div>)}
     </div>}
+    <div aria-label="空间瓦片查询" style={{ marginTop: 12, padding: 10, border: '1px solid var(--border)', borderRadius: 8 }}>
+      <b>局部空间区域 / 瓦片查询（父参考系局部米制坐标）</b>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(110px,1fr))', gap: 6, marginTop: 8 }}>
+        {(['min_x', 'max_x', 'min_y', 'max_y', 'min_z', 'max_z'] as const).map(key =>
+          <label key={key} style={{ display: 'grid', gap: 3, fontSize: 11 }}>
+            {key}
+            <input aria-label={'瓦片边界 ' + key} value={tileBounds[key]}
+              onChange={event => setTileBounds(current => ({ ...current, [key]: event.target.value }))} />
+          </label>
+        )}
+        <label style={{ display: 'grid', gap: 3, fontSize: 11 }}>
+          瓦片尺寸（米）
+          <input aria-label="瓦片尺寸" value={tileSize} onChange={event => setTileSize(event.target.value)} />
+        </label>
+        <button className="outline-btn" onClick={() => void loadTiles(0)}>加载空间瓦片</button>
+      </div>
+      {tileResult && <div aria-label="空间瓦片结果" style={{ marginTop: 8 }}>
+        <div>命中 {tileResult.matched_count} 个节点 · 已扫描完整：{tileResult.scan_complete ? '是' : '否'}</div>
+        {tileResult.items.map(item => <div key={item.frame_id} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 5 }}>
+          <span>{item.frame_id} · {item.tile_key} · ({item.position_m.x}, {item.position_m.y}, {item.position_m.z}) m</span>
+          <button className="outline-btn" onClick={() => void inspectFrame(item.frame_id)}>定位坐标</button>
+        </div>)}
+        {tileResult.has_more && <button className="outline-btn" style={{ marginTop: 6 }}
+          onClick={() => void loadTiles(tileResult.offset + tileResult.limit)}>加载下一页瓦片</button>}
+        {!tileResult.scan_complete && <p>当前扫描达到候选节点上限，结果可能不完整；请缩小区域或按父参考系分区查询。</p>}
+      </div>}
+    </div>
     {hasMore && <button className="outline-btn" style={{ marginTop: 8 }} disabled={loadingMore}
       onClick={() => { setLoadingMore(true); void loadFrames(nextOffset, true) }}>
       {loadingMore ? '加载中…' : '加载更多参考系'}
