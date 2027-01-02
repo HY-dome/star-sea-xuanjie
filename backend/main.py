@@ -1149,13 +1149,14 @@ def query_spatial_child_tiles(
     tile_size_m: str = Query(default="1000000", min_length=1, max_length=100),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
+    candidate_offset: int = Query(default=0, ge=0),
 ):
     try:
         return spatial_frame_store.query_child_tiles(
             world_id, frame_id,
             {"min_x": min_x, "max_x": max_x, "min_y": min_y,
              "max_y": max_y, "min_z": min_z, "max_z": max_z},
-            tile_size_m, limit, offset,
+            tile_size_m, limit, offset, candidate_offset=candidate_offset,
         )
     except SpatialFrameError as exc:
         raise HTTPException(status_code=404 if "不存在" in str(exc) else 422, detail=str(exc)) from exc
