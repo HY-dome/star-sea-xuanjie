@@ -21,7 +21,18 @@ const levels = [
   ['city', '城市/局部区域'],
 ] as const
 
-export default function SpatialFramePanel({ worldId }: { worldId: string }) {
+type SpatialTileFrame = SpatialFrame & {
+  tile_key: string
+  position_m: { x: string; y: string; z: string }
+}
+
+export default function SpatialFramePanel({
+  worldId,
+  onTilesLoaded,
+}: {
+  worldId: string
+  onTilesLoaded?: (frames: SpatialTileFrame[], tileSizeM: string) => void
+}) {
   const [frames, setFrames] = useState<SpatialFrame[]>([])
   const [hasMore, setHasMore] = useState(false)
   const [nextOffset, setNextOffset] = useState(0)
@@ -37,7 +48,7 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
   const [busy, setBusy] = useState(false)
   const [tileBounds, setTileBounds] = useState({ min_x: '0', max_x: '20000000', min_y: '-1000000', max_y: '1000000', min_z: '-1000000', max_z: '1000000' })
   const [tileSize, setTileSize] = useState('10000000')
-  const [tileResult, setTileResult] = useState<{ items: Array<SpatialFrame & { tile_key: string; position_m: { x: string; y: string; z: string } }>; matched_count: number; scan_complete: boolean; has_more: boolean; offset: number; limit: number; candidate_offset: number; next_candidate_offset: number } | null>(null)
+  const [tileResult, setTileResult] = useState<{ items: SpatialTileFrame[]; matched_count: number; scan_complete: boolean; has_more: boolean; offset: number; limit: number; candidate_offset: number; next_candidate_offset: number; tile_size_m: string } | null>(null)
   const tileCache = useRef(new Map<string, { at: number; data: any }>())
   const tileAbort = useRef<AbortController | null>(null)
 
@@ -135,10 +146,14 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
     const cacheKey = worldId + '|' + parentId + '|' + query.toString()
     const cached = tileCache.current.get(cacheKey)
     if (cached && Date.now() - cached.at < 30000) {
-      setTileResult(current => append && current
-        ? { ...cached.data, items: [...current.items, ...cached.data.items],
-            matched_count: current.candidate_offset === cached.data.candidate_offset ? cached.data.matched_count : current.matched_count + cached.data.matched_count }
-        : cached.data)
+      setTileResult(current => {
+        const next = append && current
+          ? { ...cached.data, items: [...current.items, ...cached.data.items],
+              matched_count: current.candidate_offset === cached.data.candidate_offset ? cached.data.matched_count : current.matched_count + cached.data.matched_count }
+          : cached.data
+        onTilesLoaded?.(next.items, next.tile_size_m)
+        return next
+      })
       setStatus('已从30秒缓存读取空间瓦片：' + cached.data.items.length + ' 个')
       return
     }
@@ -160,10 +175,14 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
         if (oldest === undefined) break
         tileCache.current.delete(oldest)
       }
-      setTileResult(current => append && current
-        ? { ...data, items: [...current.items, ...data.items],
-            matched_count: current.candidate_offset === data.candidate_offset ? data.matched_count : current.matched_count + data.matched_count }
-        : data)
+      setTileResult(current => {
+        const next = append && current
+          ? { ...data, items: [...current.items, ...data.items],
+              matched_count: current.candidate_offset === data.candidate_offset ? data.matched_count : current.matched_count + data.matched_count }
+          : data
+        onTilesLoaded?.(next.items, next.tile_size_m)
+        return next
+      })
       setStatus('空间瓦片已加载：本批命中 ' + data.matched_count + ' 个子参考系')
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') return
