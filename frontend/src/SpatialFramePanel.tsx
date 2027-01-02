@@ -33,6 +33,7 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
   const [position, setPosition] = useState({ x: '0', y: '0', z: '0' })
   const [status, setStatus] = useState('读取世界参考系目录…')
   const [composed, setComposed] = useState<any>(null)
+  const [subtree, setSubtree] = useState<{ root_frame_id: string; total: number; items: Array<SpatialFrame & { depth: number }> } | null>(null)
   const [busy, setBusy] = useState(false)
 
   const loadFrames = async (requestedOffset = 0, append = false) => {
@@ -90,6 +91,24 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
     }
   }
 
+  const loadSubtree = async (id: string) => {
+    try {
+      const query = new URLSearchParams({ max_depth: '8', limit: '100', offset: '0' })
+      const response = await fetch(
+        '/api/v1/spatial/worlds/' + encodeURIComponent(worldId) + '/frames/' +
+        encodeURIComponent(id) + '/subtree?' + query.toString(),
+      )
+      if (!response.ok) throw new Error('读取空间子树失败：HTTP ' + response.status)
+      const data = await response.json() as {
+        root_frame_id: string; total: number; items: Array<SpatialFrame & { depth: number }>
+      }
+      setSubtree(data)
+      setStatus('已载入空间子树：' + id + '，共 ' + data.total + ' 个节点')
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : '空间子树读取失败')
+    }
+  }
+
   const inspectFrame = async (id: string) => {
     try {
       const response = await fetch(
@@ -127,10 +146,21 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
       <button className="outline-btn" onClick={() => void saveFrame()} disabled={busy || !frameId.trim()}>{busy ? '保存中…' : '保存参考系'}</button>
     </div>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-      {frames.map(frame => <button key={frame.frame_id} className="outline-btn" onClick={() => void inspectFrame(frame.frame_id)}>
-        {frame.frame_id} · {levels.find(item => item[0] === frame.level)?.[1] ?? frame.level}
-      </button>)}
+      {frames.map(frame => <div key={frame.frame_id} style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+        <button className="outline-btn" onClick={() => void inspectFrame(frame.frame_id)}>
+          {frame.frame_id} · {levels.find(item => item[0] === frame.level)?.[1] ?? frame.level}
+        </button>
+        <button className="outline-btn" aria-label={'读取子树 ' + frame.frame_id}
+          onClick={() => void loadSubtree(frame.frame_id)}>读取子树</button>
+      </div>)}
     </div>
+    {subtree && <div aria-label="空间子树视图" style={{ marginTop: 10, padding: 10, border: '1px solid var(--border)', borderRadius: 8 }}>
+      <b>空间子树：{subtree.root_frame_id}（{subtree.total} 个节点）</b>
+      {subtree.items.map(item => <div key={item.frame_id} style={{ paddingLeft: item.depth * 18, marginTop: 6, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <span>{'└ '.repeat(item.depth)}{item.frame_id} · {levels.find(levelItem => levelItem[0] === item.level)?.[1] ?? item.level}</span>
+        <button className="outline-btn" onClick={() => void inspectFrame(item.frame_id)}>查看坐标</button>
+      </div>)}
+    </div>}
     {hasMore && <button className="outline-btn" style={{ marginTop: 8 }} disabled={loadingMore}
       onClick={() => { setLoadingMore(true); void loadFrames(nextOffset, true) }}>
       {loadingMore ? '加载中…' : '加载更多参考系'}
