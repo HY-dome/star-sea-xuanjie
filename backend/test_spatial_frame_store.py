@@ -24,6 +24,22 @@ class SpatialFrameStoreTests(unittest.TestCase):
         self.assertEqual(len(self.store.list_frames(self.world)), 3)
         self.assertEqual(self.store.list_frames(self.world, "galaxy")[0]["frame_id"], "planet")
 
+    def test_persists_and_composes_frame_orientation(self):
+        half = 0.7071067811865476
+        self.store.put_frame(
+            self.world, "root", "universe", {"x": 0, "y": 0, "z": 0},
+            orientation={"x": 0, "y": 0, "z": half, "w": half},
+        )
+        self.store.put_frame(
+            self.world, "galaxy", "galaxy", {"x": 2, "y": 0, "z": 0},
+            parent_frame_id="root", unit="km",
+        )
+        saved = self.store.get_frame(self.world, "root")
+        self.assertAlmostEqual(saved["orientation"]["z"], half, places=12)
+        composed = self.store.compose_position(self.world, "galaxy")
+        self.assertTrue(composed["position_m"]["y"].startswith("2000"))
+        self.assertAlmostEqual(float(composed["orientation"]["z"]), half, places=12)
+
     def test_rejects_missing_parent_and_invalid_level_order(self):
         with self.assertRaises(SpatialFrameError):
             self.store.put_frame(self.world, "child", "galaxy", {"x": 0, "y": 0, "z": 0}, parent_frame_id="missing")
