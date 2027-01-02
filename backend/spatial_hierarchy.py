@@ -1,7 +1,8 @@
-"""多尺度分层空间参考系；使用十进制字符串避免大尺度坐标精度损失。"""
+"""多尺度分层空间参考系；十进制位置与四元数姿态组合。"""
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation, localcontext
+from math import sqrt
 from typing import Any
 
 UNIT_TO_METERS = {
@@ -15,6 +16,7 @@ LEVELS = (
     "universe", "supercluster", "cluster", "group", "galaxy",
     "stellar_cluster", "star_system", "planetary_body", "city",
 )
+IDENTITY = (0.0, 0.0, 0.0, 1.0)
 
 
 class SpatialHierarchyError(ValueError):
@@ -33,11 +35,61 @@ def _decimal(value: Any, field: str) -> Decimal:
     return result
 
 
+def _quaternion(value: Any, field: str) -> tuple[float, float, float, float]:
+    if value is None:
+        return IDENTITY
+    if not isinstance(value, dict):
+        raise SpatialHierarchyError(f"{field}必须是x、y、z、w四元数对象")
+    components = []
+    for axis in ("x", "y", "z", "w"):
+        number = _decimal(value.get(axis), f"{field}.{axis}")
+        components.append(float(number))
+    norm = sqrt(sum(component * component for component in components))
+    if not 0.999999 <= norm <= 1.000001:
+        raise SpatialHierarchyError(f"{field}必须是已归一化四元数（模长接近1）")
+    return tuple(component / norm for component in components)
+
+
+def _multiply_quaternions(
+    left: tuple[float, float, float, float],
+    right: tuple[float, float, float, float],
+) -> tuple[float, float, float, float]:
+    ax, ay, az, aw = left
+    bx, by, bz, bw = right
+    result = (
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    )
+    norm = sqrt(sum(value * value for value in result))
+    return tuple(value / norm for value in result)
+
+
+def _rotate_decimal_vector(
+    vector: dict[str, Decimal],
+    quaternion: tuple[float, float, float, float],
+) -> dict[str, Decimal]:
+    x, y, z, w = (Decimal(str(value)) for value in quaternion)
+    two = Decimal("2")
+    matrix = (
+        (1 - two * (y*y + z*z), two * (x*y - z*w), two * (x*z + y*w)),
+        (two * (x*y + z*w), 1 - two * (x*x + z*z), two * (y*z - x*w)),
+        (two * (x*z - y*w), two * (y*z + x*w), 1 - two * (x*x + y*y)),
+    )
+    axes = ("x", "y", "z")
+    return {
+        axis: sum((matrix[row][column] * vector[axes[column]] for column in range(3)), Decimal("0"))
+        for row, axis in enumerate(axes)
+    }
+
+
 def compose_hierarchical_position(frames: Any) -> dict[str, Any]:
-    """按宇宙至局部的顺序合成位置；返回米制十进制字符串，不转换为浮点数。"""
+    """从父至子合成位置和姿态；位置保持米制十进制字符串。"""
     if not isinstance(frames, list) or not frames or len(frames) > len(LEVELS):
         raise SpatialHierarchyError("frames必须是1至9层的数组")
     total = {axis: Decimal("0") for axis in ("x", "y", "z")}
+    world_orientation = IDENTITY
     previous_id = None
     previous_level_index = -1
     seen_ids = set()
@@ -67,27 +119,39 @@ def compose_hierarchical_position(frames: Any) -> dict[str, Any]:
             position = frame.get("position")
             if not isinstance(position, dict):
                 raise SpatialHierarchyError("position必须包含x、y、z")
+            local_position = {
+                axis: _decimal(position.get(axis), f"{frame_id}.{axis}") * UNIT_TO_METERS[unit]
+                for axis in ("x", "y", "z")
+            }
+            rotated = _rotate_decimal_vector(local_position, world_orientation)
             for axis in ("x", "y", "z"):
-                total[axis] += _decimal(position.get(axis), f"{frame_id}.{axis}") * UNIT_TO_METERS[unit]
+                total[axis] += rotated[axis]
+            local_orientation = _quaternion(frame.get("orientation"), f"{frame_id}.orientation")
+            world_orientation = _multiply_quaternions(world_orientation, local_orientation)
             previous_id = frame_id
             previous_level_index = level_index
     return {
-        "coordinate_model": "hierarchical-local-v1",
+        "coordinate_model": "hierarchical-local-v2",
         "base_unit": "m",
         "precision": "decimal-string",
         "frame_count": len(frames),
         "leaf_frame_id": previous_id,
         "position_m": {axis: format(value, "f") for axis, value in total.items()},
-        "scene_conversion": "请使用局部叶节点原点调用现有world-to-scene接口",
+        "orientation": {axis: format(Decimal(str(value)), ".15g") for axis, value in zip(("x", "y", "z", "w"), world_orientation)},
+        "scene_conversion": "请相对于当前观察参考系原点转换为局部场景坐标",
     }
 
 
 def describe_spatial_hierarchy() -> dict[str, Any]:
     return {
-        "model_version": "hierarchical-local-v1",
+        "model_version": "hierarchical-local-v2",
         "levels": list(LEVELS),
         "supported_units": list(UNIT_TO_METERS),
-        "composition": "父参考系位置与子参考系局部位置逐层相加",
-        "numeric_representation": "十进制字符串，避免大尺度坐标先转为二进制浮点数",
-        "limitations": ["当前不支持参考系旋转与姿态矩阵", "不包含天体力学积分或相对论修正", "层级定义是坐标组织模型，不代表已校准真实天体目录"],
+        "composition": "父位置加父姿态旋转后的子局部位置；姿态使用四元数相乘",
+        "numeric_representation": "位置使用十进制字符串，姿态使用归一化四元数",
+        "limitations": [
+            "当前不包含天体力学积分或相对论修正",
+            "层级定义是坐标组织模型，不代表已校准真实天体目录",
+            "四元数姿态为经典欧氏空间刚体变换，不含尺度变化和非惯性参考系效应",
+        ],
     }
