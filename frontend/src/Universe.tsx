@@ -137,6 +137,15 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   const projectionView=new THREE.Matrix4()
   let statsStarted=performance.now(),statsFrames=0
   const animate=()=>{raf=requestAnimationFrame(animate);statsFrames++;if(state.current.running)time+=.002*state.current.speed
+   const transition=cameraTransitionRef.current
+   if(transition){
+    const progress=THREE.MathUtils.clamp((performance.now()-transition.started)/transition.duration,0,1)
+    const eased=progress*progress*(3-2*progress)
+    camera.position.lerpVectors(transition.from,transition.to,eased)
+    cameraTargetRef.current.lerpVectors(transition.targetFrom,transition.targetTo,eased)
+    camera.lookAt(cameraTargetRef.current)
+    if(progress>=1)cameraTransitionRef.current=null
+   }
    objects.forEach(o=>{if(o.b.orbit>0)o.pivot.rotation.y=time*o.b.orbit+o.b.phase})
    camera.updateMatrixWorld()
    group.updateMatrixWorld(true)
