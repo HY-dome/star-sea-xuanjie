@@ -17,6 +17,8 @@ export default function App(){
  const [testWorldBodies,setTestWorldBodies]=useState<Body[]>([])
  const [testWorldId,setTestWorldId]=useState<string|undefined>(undefined)
  const [testWorldStatus,setTestWorldStatus]=useState('尚未载入数据库测试宇宙')
+ const [spatialTileFrames,setSpatialTileFrames]=useState<any[]>([])
+ const [spatialTileSizeM,setSpatialTileSizeM]=useState('1000000')
  const [simulationTick,setSimulationTick]=useState(0)
  const [tickBusy,setTickBusy]=useState(false)
  const [snapshotId,setSnapshotId]=useState<string|undefined>(undefined)
@@ -42,7 +44,7 @@ export default function App(){
     name:entity.name,kind:entity.kind,distance:entity.distance,size:entity.size,
     color:entity.color,orbit:entity.orbit,phase:entity.phase,description:entity.description,
    }))
-   setTestWorldBodies(loaded);setTestWorldId(worldId);setSimulationTick(0)
+   setTestWorldBodies(loaded);setTestWorldId(worldId);setSimulationTick(0);setSpatialTileFrames([])
    const firstSelectable=loaded.find(item=>item.kind==='PLANET')??loaded[0]
    if(firstSelectable)setSelected(firstSelectable)
    setTestWorldStatus('数据库已载入：'+data.entity_count+' 个实体，正在建立实时状态流')
@@ -178,8 +180,8 @@ export default function App(){
      </div>
      {replayPreview&&<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:180,overflow:'auto',fontSize:12,marginTop:10}}>{JSON.stringify(replayPreview.state,null,2)}</pre>}
     </div>}
-    {testWorldId&&<SpatialFramePanel worldId={testWorldId}/>}
-    <div className="scene-card"><Universe mode={mode} running={running} speed={speed} onSelect={setSelected} worldId={testWorldId} sceneBodies={testWorldBodies} onSimulationUpdate={handleSimulationUpdate} onStreamConnected={()=>setTestWorldStatus("数据库已载入："+testWorldBodies.length+" 个实体，实时状态流已连接")}/><div className="scene-toolbar"><div className="toolbar-group"><button onClick={()=>setRunning(!running)}>{running?<Pause size={15}/>:<Play size={15}/>} {running?'暂停':zhCN.simulation.continue}</button><span className="tool-divider"/><Clock3 size={15}/><span>{zhCN.simulation.time}</span><select value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={0.25}>0.25×</option><option value={1}>1×</option><option value={5}>5×</option><option value={20}>20×</option></select></div><div className="toolbar-group"><span className="tiny-live"/> {zhCN.simulation.live}</div></div></div>
+    {testWorldId&&<SpatialFramePanel worldId={testWorldId} onTilesLoaded={(frames,tileSizeM)=>{setSpatialTileFrames(frames);setSpatialTileSizeM(tileSizeM)}}/>}
+    <div className="scene-card"><Universe mode={mode} running={running} speed={speed} onSelect={setSelected} worldId={testWorldId} sceneBodies={testWorldBodies} spatialFrames={spatialTileFrames} spatialTileSizeM={spatialTileSizeM} onSimulationUpdate={handleSimulationUpdate} onStreamConnected={()=>setTestWorldStatus("数据库已载入："+testWorldBodies.length+" 个实体，实时状态流已连接")}/><div className="scene-toolbar"><div className="toolbar-group"><button onClick={()=>setRunning(!running)}>{running?<Pause size={15}/>:<Play size={15}/>} {running?'暂停':zhCN.simulation.continue}</button><span className="tool-divider"/><Clock3 size={15}/><span>{zhCN.simulation.time}</span><select value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={0.25}>0.25×</option><option value={1}>1×</option><option value={5}>5×</option><option value={20}>20×</option></select></div><div className="toolbar-group"><span className="tiny-live"/> {zhCN.simulation.live}</div></div></div>
     <div className="info-grid">
      <div className="info-card layer-card"><div className="card-head"><span>当前空间层级</span><Layers3 size={16}/></div><h2>{activeLayer?.[1]}</h2><p>{activeLayer?.[2]}</p><div className="layer-progress"><span style={{width:`${(Number(layer.slice(1))/11)*100}%`}}/></div><small>{layer} / U11</small></div>
      <div className="info-card"><div className="card-head"><span>选中天体</span><Telescope size={16}/></div><h2>{selected.name}</h2><p>{selected.kind}</p><small>{selected.description}</small></div>
