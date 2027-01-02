@@ -84,9 +84,9 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
 
   // 验证实际页面能加载数据库实体，并通过页面按钮推进下一周期。
   await page.getByRole('button', { name: '宇宙总览' }).click()
-  await page.getByRole('button', { name: '载入数据库测试宇宙' }).click()
+  await page.getByRole('button', { name: '载入测试宇宙' }).click()
   await expect(page.getByText(/实时状态流已连接/)).toBeVisible()
-  await page.getByRole('button', { name: '推进模拟周期 1' }).click()
+  await page.getByRole('button', { name: '推进周期 1' }).click()
   await expect(page.getByText(/模拟周期 1 已完成/)).toBeVisible()
   await page.getByRole('button', { name: '保存完整快照' }).click()
   await expect(page.getByText(/完整世界快照已保存/)).toBeVisible()
