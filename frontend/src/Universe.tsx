@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { bodies, type Body } from './data'
 import { openSimulationStream, type SimulationStreamMessage } from './simulationStream'
+import { transformSpatialPoint } from './spatialCamera'
 
 type SpatialViewportBounds = { min_x:string; max_x:string; min_y:string; max_y:string; meters_per_scene_unit:string; key:string }
 
@@ -18,7 +19,8 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
  const cameraRef=useRef<THREE.PerspectiveCamera|null>(null)
  const cameraTargetRef=useRef(new THREE.Vector3(0,0,0))
  const cameraActiveFrameRef=useRef<string|undefined>(undefined)
- const cameraCarryRef=useRef<{position:THREE.Vector3;target:THREE.Vector3;activeFrameId?:string}|null>(null)
+ const cameraCarryRef=useRef<{position:THREE.Vector3;target:THREE.Vector3;activeFrameId?:string;metersPerSceneUnit:number}|null>(null)
+ const [cameraFrameStatus,setCameraFrameStatus]=useState({frameId:activeSpatialFrameId??'',status:'ready'})
  const cameraTransitionRef=useRef<{from:THREE.Vector3;to:THREE.Vector3;targetFrom:THREE.Vector3;targetTo:THREE.Vector3;started:number;duration:number}|null>(null)
  const [sceneStats,setSceneStats]=useState({fps:0,visible:0,total:0,drawCalls:0})
  const objectsRef=useRef<{mesh:THREE.Mesh;meshes:THREE.Mesh[];lod:THREE.LOD;pivot:THREE.Group;b:Body}[]>([])
@@ -61,16 +63,14 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   const camera=new THREE.PerspectiveCamera(55,el.clientWidth/el.clientHeight,.1,1000)
   cameraRef.current=camera
   const carriedCamera=cameraCarryRef.current
+  const cameraReferenceChanged=!!(carriedCamera && carriedCamera.activeFrameId && activeSpatialFrameId && carriedCamera.activeFrameId!==activeSpatialFrameId)
+  const cameraScaleChanged=!!(carriedCamera && carriedCamera.metersPerSceneUnit!==spatialMetersPerSceneUnit)
+  const cameraNeedsTransform=!!(carriedCamera && (cameraReferenceChanged || cameraScaleChanged))
   if(carriedCamera){
    camera.position.copy(carriedCamera.position)
    cameraTargetRef.current.copy(carriedCamera.target)
-   if(carriedCamera.activeFrameId!==activeSpatialFrameId){
-    cameraTransitionRef.current={
-     from:carriedCamera.position.clone(),to:new THREE.Vector3(0,8,17),
-     targetFrom:carriedCamera.target.clone(),targetTo:new THREE.Vector3(0,0,0),
-     started:performance.now(),duration:900,
-    }
-   }
+   if(cameraNeedsTransform)setCameraFrameStatus({frameId:activeSpatialFrameId??'',status:'pending'})
+   else setCameraFrameStatus({frameId:activeSpatialFrameId??'',status:'ready'})
    cameraCarryRef.current=null
   }else{
    camera.position.set(0,8,17)
@@ -82,8 +82,10 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5))
   renderer.setSize(el.clientWidth,el.clientHeight)
   renderer.outputColorSpace=THREE.SRGBColorSpace
+  if(cameraNeedsTransform)renderer.domElement.style.visibility='hidden'
   el.appendChild(renderer.domElement)
   const group=new THREE.Group(); scene.add(group)
+  const cameraTransformAbort=new AbortController()
   scene.add(new THREE.AmbientLight(0x7895bd,1.4))
   const sun=new THREE.PointLight(0xffffff,90,80); scene.add(sun)
   const starGeo=new THREE.BufferGeometry()
@@ -153,6 +155,38 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
    state.current.onViewportChange?.(bounds)
   }
   const scheduleViewport=()=>{if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);viewportTimer=window.setTimeout(reportViewport,350)}
+  if(cameraNeedsTransform && carriedCamera){
+   void (async()=>{
+    try{
+     const relativeTransform=cameraReferenceChanged
+      ? await fetch('/api/v1/spatial/worlds/'+encodeURIComponent(worldId??'')+'/frames/'+encodeURIComponent(activeSpatialFrameId??'')+'/relative-position?origin_frame_id='+encodeURIComponent(carriedCamera.activeFrameId??''),{signal:cameraTransformAbort.signal}).then(async response=>{if(!response.ok)throw new Error('跨参考系相机变换失败：HTTP '+response.status);return response.json()})
+      : {position_m:{x:'0',y:'0',z:'0'},orientation:{x:0,y:0,z:0,w:1}}
+     const position=transformSpatialPoint(carriedCamera.position,carriedCamera.metersPerSceneUnit,spatialMetersPerSceneUnit,relativeTransform)
+     const target=transformSpatialPoint(carriedCamera.target,carriedCamera.metersPerSceneUnit,spatialMetersPerSceneUnit,relativeTransform)
+     camera.position.set(position.x,position.y,position.z)
+     cameraTargetRef.current.set(target.x,target.y,target.z)
+     camera.lookAt(cameraTargetRef.current)
+     const distance=Math.max(1,camera.position.distanceTo(cameraTargetRef.current))
+     camera.far=Math.max(1000,distance*4+100)
+     camera.near=Math.max(.0001,camera.far/1e8)
+     camera.updateProjectionMatrix()
+     cameraFrameStatus.status='transformed'
+     setCameraFrameStatus({frameId:activeSpatialFrameId??'',status:'transformed'})
+     renderer.domElement.style.visibility='visible'
+     scheduleViewport()
+    }catch(error){
+     if(error instanceof Error && error.name==='AbortError')return
+     camera.position.set(0,8,17)
+     cameraTargetRef.current.set(0,0,0)
+     camera.lookAt(cameraTargetRef.current)
+     setCameraFrameStatus({frameId:activeSpatialFrameId??'',status:'fallback'})
+     renderer.domElement.style.visibility='visible'
+     scheduleViewport()
+    }
+   })()
+  }else{
+   setCameraFrameStatus({frameId:activeSpatialFrameId??'',status:'ready'})
+  }
   const up=()=>{dragging=false;scheduleViewport()}
   renderer.domElement.addEventListener('pointerdown',down);window.addEventListener('pointermove',move);window.addEventListener('pointerup',up)
   const wheel=(e:WheelEvent)=>{camera.position.z=THREE.MathUtils.clamp(camera.position.z+e.deltaY*.012,5,45);scheduleViewport()}
@@ -189,7 +223,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   };animate()
   const resize=()=>{if(!el.isConnected)return;camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight)}
   const observer=new ResizeObserver(resize);observer.observe(el)
-  return ()=>{objectsRef.current=[];if(cameraRef.current)cameraCarryRef.current={position:cameraRef.current.position.clone(),target:cameraTargetRef.current.clone(),activeFrameId:cameraActiveFrameRef.current};cameraRef.current=null;if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);el.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);const geometries=new Set<THREE.BufferGeometry>();const materials=new Set<THREE.Material>();scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){if(!geometries.has(o.geometry)){geometries.add(o.geometry);o.geometry.dispose()}const m=o.material;for(const material of (Array.isArray(m)?m:[m]))if(!materials.has(material)){materials.add(material);material.dispose()}}})}
+  return ()=>{objectsRef.current=[];if(cameraRef.current)cameraCarryRef.current={position:group.worldToLocal(cameraRef.current.position.clone()),target:group.worldToLocal(cameraTargetRef.current.clone()),activeFrameId:cameraActiveFrameRef.current,metersPerSceneUnit:spatialMetersPerSceneUnit};cameraRef.current=null;cameraTransformAbort.abort();if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);el.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);const geometries=new Set<THREE.BufferGeometry>();const materials=new Set<THREE.Material>();scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){if(!geometries.has(o.geometry)){geometries.add(o.geometry);o.geometry.dispose()}const m=o.material;for(const material of (Array.isArray(m)?m:[m]))if(!materials.has(material)){materials.add(material);material.dispose()}}})}
  },[visibleBodies,spatialTileSizeM,spatialMetersPerSceneUnit,activeSpatialFrameId])
  useEffect(()=>{
   if(!focusedEntityId||!cameraRef.current)return
@@ -236,5 +270,5 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   }))
   return ()=>{active=false;disconnect?.()}
  },[worldId])
- return <div className="universe" ref={host}><div className="scene-hint">按住拖动可旋转 · 滚动滚轮可缩放 · 点击天体或空间参考系查看信息{spatialFrames?.length?' · 当前已载入 '+spatialFrames.length+' 个空间节点':''}{activeSpatialFrameId?' · 当前观察参考系 '+activeSpatialFrameId:''}{focusedEntityId?' · 已定位 '+focusedEntityId.replace('spatial-frame:',''):''}</div><div className="scene-mode">{mode==='real'?'真实宇宙模式':mode==='fantasy'?'玄界模式':'双体系融合模式'}</div><div className="scene-stats" aria-label="三维场景性能监测" style={{position:'absolute',right:12,bottom:12,zIndex:4,padding:'6px 10px',borderRadius:8,background:'rgba(5,9,20,.78)',color:'#b9d8f5',fontSize:11,pointerEvents:'none'}}>FPS {sceneStats.fps} · 可见 {sceneStats.visible}/{sceneStats.total} · Draw {sceneStats.drawCalls}</div></div>
+ return <div className="universe" ref={host} data-camera-reference-frame={cameraFrameStatus.frameId} data-camera-transform-status={cameraFrameStatus.status}><div className="scene-hint">按住拖动可旋转 · 滚动滚轮可缩放 · 点击天体或空间参考系查看信息{spatialFrames?.length?' · 当前已载入 '+spatialFrames.length+' 个空间节点':''}{activeSpatialFrameId?' · 当前观察参考系 '+activeSpatialFrameId:''}{focusedEntityId?' · 已定位 '+focusedEntityId.replace('spatial-frame:',''):''}</div><div className="scene-mode">{mode==='real'?'真实宇宙模式':mode==='fantasy'?'玄界模式':'双体系融合模式'}</div><div className="scene-stats" aria-label="三维场景性能监测" style={{position:'absolute',right:12,bottom:12,zIndex:4,padding:'6px 10px',borderRadius:8,background:'rgba(5,9,20,.78)',color:'#b9d8f5',fontSize:11,pointerEvents:'none'}}>FPS {sceneStats.fps} · 可见 {sceneStats.visible}/{sceneStats.total} · Draw {sceneStats.drawCalls}</div></div>
 }
