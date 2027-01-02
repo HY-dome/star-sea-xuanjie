@@ -156,7 +156,7 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.getByLabel('x坐标').fill('1')
   await page.getByRole('button', { name: '保存参考系' }).click()
   await expect(page.getByText(new RegExp('参考系已保存：' + spatialPlanet))).toBeVisible()
-  await page.getByRole('button', { name: '进入参考系 ' + spatialChild }).click()
+  await page.getByRole('button', { name: '进入参考系 ' + spatialChild, exact: true }).click()
   await expect(page.getByText(new RegExp('当前观察参考系 ' + spatialChild))).toBeVisible()
   await expect(page.getByText(/当前已载入 1 个空间节点/)).toBeVisible()
 
@@ -178,7 +178,7 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
     }))
     for (const write of writes) expect(write.status()).toBe(200)
   }
-  await page.getByRole('button', { name: '进入参考系 ' + spatialRoot }).click()
+  await page.getByRole('button', { name: '进入参考系 ' + spatialRoot, exact: true }).click()
   await expect(page.getByText(/命中 1000 个节点/)).toBeVisible()
   await expect(page.getByText(/当前已载入 500 个空间节点/)).toBeVisible()
   await page.getByRole('button', { name: '加载本批下一页' }).click()
