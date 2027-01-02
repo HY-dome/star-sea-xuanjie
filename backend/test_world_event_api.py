@@ -533,5 +533,64 @@ class WorldEventApiTests(unittest.TestCase):
         self.assertFalse(state["exists"])
 
 
+
+    def test_hierarchical_spatial_api_preserves_decimal_coordinates(self):
+        contract = self.client.get("/api/v1/spatial/hierarchy")
+        self.assertEqual(contract.status_code, 200, contract.text)
+        response = self.client.post("/api/v1/spatial/compose-hierarchy", json={
+            "frames": [
+                {"id": "u", "level": "universe", "parent_id": None, "unit": "pc",
+                 "position": {"x": "100000000000000000000", "y": "0", "z": "0"}},
+                {"id": "g", "level": "galaxy", "parent_id": "u", "unit": "ly",
+                 "position": {"x": "1", "y": "0", "z": "0"}},
+            ]
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["precision"], "decimal-string")
+        broken = self.client.post("/api/v1/spatial/compose-hierarchy", json={
+            "frames": [
+                {"id": "u", "level": "universe", "parent_id": None, "position": {"x": 0, "y": 0, "z": 0}},
+                {"id": "g", "level": "galaxy", "parent_id": "missing", "position": {"x": 0, "y": 0, "z": 0}},
+            ]
+        })
+        self.assertEqual(broken.status_code, 422)
+
+    def test_world_clock_advance_executes_tick_and_writes_audit(self):
+        initial = self.client.get(f"/api/v1/simulation/worlds/{self.world_id}/clock")
+        self.assertEqual(initial.status_code, 200, initial.text)
+        self.assertTrue(initial.json()["paused"])
+        configured = self.client.put(
+            f"/api/v1/simulation/worlds/{self.world_id}/clock",
+            json={"paused": True, "rate": 5, "expected_version": initial.json()["version"]},
+        )
+        self.assertEqual(configured.status_code, 200, configured.text)
+        submitted = self.submit(key="clock-integrated-event", patch={"clock_test": True})
+        self.assertEqual(submitted.status_code, 200, submitted.text)
+        advanced = self.client.post(
+            f"/api/v1/simulation/worlds/{self.world_id}/clock/advance",
+            json={"seconds_per_tick": 2, "expected_version": configured.json()["version"]},
+        )
+        self.assertEqual(advanced.status_code, 200, advanced.text)
+        payload = advanced.json()
+        self.assertEqual(payload["clock"]["tick"], 1)
+        self.assertEqual(payload["clock"]["world_time_seconds"], 2)
+        self.assertEqual(payload["simulation"]["status"], "COMPLETED")
+        audit = self.client.get(f"/api/v1/simulation/worlds/{self.world_id}/clock/audit")
+        self.assertEqual(audit.status_code, 200, audit.text)
+        self.assertEqual(len(audit.json()["items"]), 2)
+
+    def test_world_clock_rejects_manual_advance_when_running(self):
+        initial = self.client.get(f"/api/v1/simulation/worlds/{self.world_id}/clock").json()
+        configured = self.client.put(
+            f"/api/v1/simulation/worlds/{self.world_id}/clock",
+            json={"paused": False, "expected_version": initial["version"]},
+        )
+        self.assertEqual(configured.status_code, 200, configured.text)
+        response = self.client.post(
+            f"/api/v1/simulation/worlds/{self.world_id}/clock/advance",
+            json={"expected_version": configured.json()["version"]},
+        )
+        self.assertEqual(response.status_code, 409, response.text)
+
 if __name__ == "__main__":
     unittest.main()
