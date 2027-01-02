@@ -23,6 +23,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
  const [cameraFrameStatus,setCameraFrameStatus]=useState({frameId:activeSpatialFrameId??'',status:'ready'})
  const cameraTransitionRef=useRef<{from:THREE.Vector3;to:THREE.Vector3;targetFrom:THREE.Vector3;targetTo:THREE.Vector3;started:number;duration:number}|null>(null)
  const [sceneStats,setSceneStats]=useState({fps:0,visible:0,total:0,drawCalls:0})
+ const [graphicsStatus,setGraphicsStatus]=useState<'ready'|'lost'>('ready')
  const objectsRef=useRef<{mesh:THREE.Mesh;meshes:THREE.Mesh[];lod:THREE.LOD;pivot:THREE.Group;b:Body}[]>([])
  const baseBodies=sceneBodies?.length?sceneBodies:bodies
  const spatialMetersPerSceneUnit=useMemo(()=>{
@@ -86,6 +87,22 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   renderer.outputColorSpace=THREE.SRGBColorSpace
   if(cameraNeedsTransform)renderer.domElement.style.visibility='hidden'
   el.appendChild(renderer.domElement)
+  let webglContextLost=false
+  const handleContextLost=(event:Event)=>{
+   event.preventDefault()
+   webglContextLost=true
+   setGraphicsStatus('lost')
+  }
+  const handleContextRestored=()=>{
+   webglContextLost=false
+   renderer.resetState()
+   renderer.setSize(el.clientWidth,el.clientHeight)
+   camera.updateProjectionMatrix()
+   setGraphicsStatus('ready')
+   scheduleViewport()
+  }
+  renderer.domElement.addEventListener('webglcontextlost',handleContextLost,false)
+  renderer.domElement.addEventListener('webglcontextrestored',handleContextRestored,false)
   const group=new THREE.Group(); scene.add(group)
   const cameraTransformAbort=new AbortController()
   scene.add(new THREE.AmbientLight(0x7895bd,1.4))
@@ -208,7 +225,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   const frustum=new THREE.Frustum()
   const projectionView=new THREE.Matrix4()
   let statsStarted=performance.now(),statsFrames=0
-  const animate=()=>{raf=requestAnimationFrame(animate);statsFrames++;if(state.current.running)time+=.002*state.current.speed
+  const animate=()=>{raf=requestAnimationFrame(animate);if(webglContextLost)return;statsFrames++;if(state.current.running)time+=.002*state.current.speed
    const transition=cameraTransitionRef.current
    if(transition){
     const progress=THREE.MathUtils.clamp((performance.now()-transition.started)/transition.duration,0,1)
@@ -237,7 +254,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   };animate()
   const resize=()=>{if(!el.isConnected)return;camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight)}
   const observer=new ResizeObserver(resize);observer.observe(el)
-  return ()=>{objectsRef.current=[];if(cameraRef.current)cameraCarryRef.current={position:group.worldToLocal(cameraRef.current.position.clone()),target:group.worldToLocal(cameraTargetRef.current.clone()),up:group.worldToLocal(cameraRef.current.position.clone().add(cameraRef.current.up)).sub(group.worldToLocal(cameraRef.current.position.clone())).normalize(),activeFrameId:cameraTransformCompleted?cameraActiveFrameRef.current:carriedCamera?.activeFrameId,metersPerSceneUnit:cameraTransformCompleted?spatialMetersPerSceneUnit:(carriedCamera?.metersPerSceneUnit??spatialMetersPerSceneUnit)};cameraRef.current=null;cameraTransformAbort.abort();if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);el.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);const geometries=new Set<THREE.BufferGeometry>();const materials=new Set<THREE.Material>();scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){if(!geometries.has(o.geometry)){geometries.add(o.geometry);o.geometry.dispose()}const m=o.material;for(const material of (Array.isArray(m)?m:[m]))if(!materials.has(material)){materials.add(material);material.dispose()}}})}
+  return ()=>{objectsRef.current=[];if(cameraRef.current)cameraCarryRef.current={position:group.worldToLocal(cameraRef.current.position.clone()),target:group.worldToLocal(cameraTargetRef.current.clone()),up:group.worldToLocal(cameraRef.current.position.clone().add(cameraRef.current.up)).sub(group.worldToLocal(cameraRef.current.position.clone())).normalize(),activeFrameId:cameraTransformCompleted?cameraActiveFrameRef.current:carriedCamera?.activeFrameId,metersPerSceneUnit:cameraTransformCompleted?spatialMetersPerSceneUnit:(carriedCamera?.metersPerSceneUnit??spatialMetersPerSceneUnit)};cameraRef.current=null;cameraTransformAbort.abort();if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('webglcontextlost',handleContextLost);renderer.domElement.removeEventListener('webglcontextrestored',handleContextRestored);renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);el.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);const geometries=new Set<THREE.BufferGeometry>();const materials=new Set<THREE.Material>();scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){if(!geometries.has(o.geometry)){geometries.add(o.geometry);o.geometry.dispose()}const m=o.material;for(const material of (Array.isArray(m)?m:[m]))if(!materials.has(material)){materials.add(material);material.dispose()}}})}
  },[visibleBodies,spatialTileSizeM,spatialMetersPerSceneUnit,activeSpatialFrameId])
  useEffect(()=>{
   if(!focusedEntityId||!cameraRef.current)return
@@ -284,5 +301,5 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   }))
   return ()=>{active=false;disconnect?.()}
  },[worldId])
- return <div className="universe" ref={host} data-camera-reference-frame={cameraFrameStatus.frameId} data-camera-transform-status={cameraFrameStatus.status}><div className="scene-hint">按住拖动可旋转 · 滚动滚轮可缩放 · 点击天体或空间参考系查看信息{spatialFrames?.length?' · 当前已载入 '+spatialFrames.length+' 个空间节点':''}{activeSpatialFrameId?' · 当前观察参考系 '+activeSpatialFrameId:''}{focusedEntityId?' · 已定位 '+focusedEntityId.replace('spatial-frame:',''):''}</div><div className="scene-mode">{mode==='real'?'真实宇宙模式':mode==='fantasy'?'玄界模式':'双体系融合模式'}</div><div className="scene-stats" aria-label="三维场景性能监测" style={{position:'absolute',right:12,bottom:12,zIndex:4,padding:'6px 10px',borderRadius:8,background:'rgba(5,9,20,.78)',color:'#b9d8f5',fontSize:11,pointerEvents:'none'}}>FPS {sceneStats.fps} · 可见 {sceneStats.visible}/{sceneStats.total} · Draw {sceneStats.drawCalls}</div></div>
+ return <div className="universe" ref={host} data-webgl-status={graphicsStatus} data-camera-reference-frame={cameraFrameStatus.frameId} data-camera-transform-status={cameraFrameStatus.status}>{graphicsStatus==='lost'&&<div role="status" aria-live="polite" style={{position:'absolute',left:'50%',top:'50%',transform:'translate(-50%,-50%)',zIndex:8,padding:'12px 18px',borderRadius:10,background:'rgba(5,9,20,.92)',border:'1px solid #55708f',color:'#dcecff'}}>图形上下文暂时丢失，正在等待浏览器恢复…</div>}<div className="scene-hint">按住拖动可旋转 · 滚动滚轮可缩放 · 点击天体或空间参考系查看信息{spatialFrames?.length?' · 当前已载入 '+spatialFrames.length+' 个空间节点':''}{activeSpatialFrameId?' · 当前观察参考系 '+activeSpatialFrameId:''}{focusedEntityId?' · 已定位 '+focusedEntityId.replace('spatial-frame:',''):''}</div><div className="scene-mode">{mode==='real'?'真实宇宙模式':mode==='fantasy'?'玄界模式':'双体系融合模式'}</div><div className="scene-stats" aria-label="三维场景性能监测" style={{position:'absolute',right:12,bottom:12,zIndex:4,padding:'6px 10px',borderRadius:8,background:'rgba(5,9,20,.78)',color:'#b9d8f5',fontSize:11,pointerEvents:'none'}}>FPS {sceneStats.fps} · 可见 {sceneStats.visible}/{sceneStats.total} · Draw {sceneStats.drawCalls}</div></div>
 }
