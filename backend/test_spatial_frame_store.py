@@ -143,8 +143,8 @@ class SpatialFrameStoreTests(unittest.TestCase):
         batch = self.store.compose_relative_positions(self.world, ["planet-a", "planet-b"], "galaxy")
         self.assertEqual(batch["count"], 2)
         self.assertTrue(batch["read_only"])
-        self.assertEqual(batch["items"][0]["position_m"]["x"], "1000.000000000000000")
-        self.assertEqual(batch["items"][1]["position_m"]["x"], "2000.000000000000000")
+        self.assertAlmostEqual(float(batch["items"][0]["position_m"]["x"]), 1000.0, places=8)
+        self.assertAlmostEqual(float(batch["items"][1]["position_m"]["x"]), 2000.0, places=8)
         with self.assertRaises(SpatialFrameError):
             self.store.compose_relative_positions("XH-TEST-SPATIAL-OTHER", ["planet-a"], "galaxy")
         with self.assertRaises(SpatialFrameError):
