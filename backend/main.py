@@ -1171,3 +1171,14 @@ def get_spatial_reference_frame_position(world_id: str, frame_id: str):
     except SpatialFrameError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+@app.get("/api/v1/spatial/worlds/{world_id}/frames/{frame_id}/relative-position")
+def get_spatial_relative_reference_frame_position(
+    world_id: str,
+    frame_id: str,
+    origin_frame_id: str = Query(..., min_length=1, max_length=128),
+):
+    try:
+        return spatial_frame_store.compose_relative_position(world_id, frame_id, origin_frame_id)
+    except SpatialFrameError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
