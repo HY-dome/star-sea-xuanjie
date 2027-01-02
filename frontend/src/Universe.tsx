@@ -3,9 +3,10 @@ import * as THREE from 'three'
 import { bodies, type Body } from './data'
 import { openSimulationStream, type SimulationStreamMessage } from './simulationStream'
 
-export default function Universe({mode, running, speed, onSelect, worldId, onSimulationUpdate}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;onSimulationUpdate?:(message:SimulationStreamMessage)=>void}) {
+export default function Universe({mode, running, speed, onSelect, worldId, sceneBodies, onSimulationUpdate}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;sceneBodies?:Body[];onSimulationUpdate?:(message:SimulationStreamMessage)=>void}) {
  const host=useRef<HTMLDivElement>(null)
- const objectsRef=useRef<{mesh:THREE.Mesh;b:Body}[]>([])
+ const objectsRef=useRef<{mesh:THREE.Mesh;pivot:THREE.Group;b:Body}[]>([])
+ const visibleBodies=sceneBodies?.length?sceneBodies:bodies
  const state=useRef({running,speed,mode,onSelect,onSimulationUpdate})
  state.current={running,speed,mode,onSelect,onSimulationUpdate}
  useEffect(()=>{
@@ -32,13 +33,22 @@ export default function Universe({mode, running, speed, onSelect, worldId, onSim
   scene.add(stars)
   const sunMesh=new THREE.Mesh(new THREE.SphereGeometry(.8,32,32),new THREE.MeshBasicMaterial({color:0xffd58a}))
   group.add(sunMesh)
-  const objects=bodies.map((b)=>{
-   const pivot=new THREE.Group(); group.add(pivot)
-   const mesh=new THREE.Mesh(new THREE.SphereGeometry(b.size,28,28),new THREE.MeshStandardMaterial({color:b.color,roughness:.8,emissive:b.color,emissiveIntensity:.12}))
-   mesh.position.x=b.distance;pivot.add(mesh)
-   const ring=new THREE.Mesh(new THREE.RingGeometry(b.distance-.008,b.distance+.008,100),new THREE.MeshBasicMaterial({color:0x55708f,side:THREE.DoubleSide,transparent:true,opacity:.38}))
-   ring.rotation.x=-Math.PI/2;group.add(ring)
+  const sceneGroups=new Map<string,THREE.Group>()
+  const objects=visibleBodies.map((b)=>{
+   const pivot=new THREE.Group()
+   const parentGroup=b.parentId?sceneGroups.get(b.parentId):undefined
+   ;(parentGroup??group).add(pivot)
+   const radius=Math.max(.035,b.size)
+   const mesh=new THREE.Mesh(new THREE.SphereGeometry(radius,28,28),new THREE.MeshStandardMaterial({color:b.color,roughness:.8,emissive:b.color,emissiveIntensity:.12}))
+   if(b.distance>0)mesh.position.x=b.distance
+   else if(b.position)mesh.position.set(b.position.x,b.position.y,b.position.z)
+   pivot.add(mesh)
+   if(b.distance>0){
+    const ring=new THREE.Mesh(new THREE.RingGeometry(Math.max(.01,b.distance-.008),b.distance+.008,100),new THREE.MeshBasicMaterial({color:0x55708f,side:THREE.DoubleSide,transparent:true,opacity:.38}))
+    ring.rotation.x=-Math.PI/2;(parentGroup??group).add(ring)
+   }
    mesh.userData.body=b
+   if(b.entityId)sceneGroups.set(b.entityId,pivot)
    return {pivot,mesh,b}
   })
   objectsRef.current=objects
@@ -53,22 +63,31 @@ export default function Universe({mode, running, speed, onSelect, worldId, onSim
   const wheel=(e:WheelEvent)=>{camera.position.z=THREE.MathUtils.clamp(camera.position.z+e.deltaY*.012,5,45)}
   renderer.domElement.addEventListener('wheel',wheel,{passive:true})
   const animate=()=>{raf=requestAnimationFrame(animate);if(state.current.running)time+=.002*state.current.speed
-   objects.forEach(o=>{o.pivot.rotation.y=time*o.b.orbit+o.b.phase})
+   objects.forEach(o=>{if(o.b.orbit>0)o.pivot.rotation.y=time*o.b.orbit+o.b.phase})
    stars.rotation.y+=.00008
    renderer.render(scene,camera);frame++
   };animate()
   const resize=()=>{if(!el.isConnected)return;camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight)}
   const observer=new ResizeObserver(resize);observer.observe(el)
   return ()=>{objectsRef.current=[];cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.dispose();el.removeChild(renderer.domElement);scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose()}})}
- },[])
+ },[visibleBodies])
  useEffect(()=>{
   if(!worldId)return
   let active=true, disconnect:(()=>void)|undefined
   void openSimulationStream(worldId,message=>{
    const target=objectsRef.current.find(object=>object.b.entityId===message.entity_id)
    if(target){
-    target.mesh.userData.simulationState=message.payload.state
+    const nextState=message.payload.state as Record<string,any>
+    target.mesh.userData.simulationState=nextState
     target.mesh.userData.stateVersion=message.state_version
+    const position=nextState.position
+    if(position&&typeof position.x==='number'&&typeof position.y==='number'&&typeof position.z==='number'&&target.b.distance===0){
+     target.mesh.position.set(position.x,position.y,position.z)
+    }
+    if(typeof nextState.color==='string'&&/^#[0-9a-fA-F]{6}$/.test(nextState.color)){
+     const material=target.mesh.material as THREE.MeshStandardMaterial
+     material.color.set(nextState.color);material.emissive.set(nextState.color)
+    }
    }
    state.current.onSimulationUpdate?.(message)
   }).then(close=>{
