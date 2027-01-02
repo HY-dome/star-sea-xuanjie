@@ -87,6 +87,51 @@ class WorldEventStoreTests(unittest.TestCase):
                 "world", "entity", "UNKNOWN", {"patch": {}}, "key"
             )
 
+    def test_simulation_tick_orders_events_by_tick_priority_and_creation(self):
+        low = self.store.submit_event(
+            "XH-TEST-UNIVERSE-001", "ENTITY-LOW", "STATE_PATCH",
+            {"patch": {"value": "low"}}, "priority-low", 0, 0, 100,
+        )
+        high = self.store.submit_event(
+            "XH-TEST-UNIVERSE-001", "ENTITY-HIGH", "STATE_PATCH",
+            {"patch": {"value": "high"}}, "priority-high", 0, 0, 1,
+        )
+        middle = self.store.submit_event(
+            "XH-TEST-UNIVERSE-001", "ENTITY-MIDDLE", "STATE_PATCH",
+            {"patch": {"value": "middle"}}, "priority-middle", 0, 0, 10,
+        )
+        future = self.store.submit_event(
+            "XH-TEST-UNIVERSE-001", "ENTITY-FUTURE", "STATE_PATCH",
+            {"patch": {"value": "future"}}, "scheduled-future", 0, 2, 0,
+        )
+        result = self.store.run_tick("XH-TEST-UNIVERSE-001", 0)
+        self.assertEqual(result["status"], "COMPLETED")
+        self.assertEqual(result["event_count"], 3)
+        self.assertEqual(
+            [item["event_id"] for item in result["events"]],
+            [high["event_id"], middle["event_id"], low["event_id"]],
+        )
+        self.assertEqual(self.store.get_event(future["event_id"])["status"], "READY")
+
+        later = self.store.run_tick("XH-TEST-UNIVERSE-001", 2)
+        self.assertEqual(later["event_count"], 1)
+        self.assertEqual(later["events"][0]["event_id"], future["event_id"])
+
+    def test_completed_simulation_tick_is_idempotent(self):
+        event = self.submit(key="tick-idempotency")
+        first = self.store.run_tick("XH-TEST-UNIVERSE-001", 0)
+        second = self.store.run_tick("XH-TEST-UNIVERSE-001", 0)
+        self.assertFalse(first["replayed"])
+        self.assertTrue(second["replayed"])
+        self.assertEqual(first["events"][0]["event_id"], event["event_id"])
+        state = self.store.get_entity_state("XH-TEST-UNIVERSE-001", "XH-TEST-PLANET-001")
+        self.assertEqual(state["state_version"], 1)
+
+    def test_simulation_tick_cannot_move_backwards(self):
+        self.store.run_tick("XH-TEST-UNIVERSE-001", 5)
+        with self.assertRaises(EventConflictError):
+            self.store.run_tick("XH-TEST-UNIVERSE-001", 4)
+
     def test_resource_delta_adds_and_spends_balance_with_versions(self):
         grant = self.store.submit_event(
             "XH-TEST-UNIVERSE-001", "XH-TEST-PLANET-001", "RESOURCE_DELTA",
