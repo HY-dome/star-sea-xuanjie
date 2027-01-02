@@ -143,9 +143,9 @@ class SpatialFrameStoreTests(unittest.TestCase):
             self.store.list_subtree_page(self.world, "root", limit=501)
 
 
-    def test_large_frame_catalog_pages_without_loading_all_rows(self):
+    def test_thousand_frame_catalog_pages_and_tile_queries_are_bounded(self):
         self.store.put_frame(self.world, "root", "universe", {"x": 0, "y": 0, "z": 0})
-        for index in range(500):
+        for index in range(1000):
             self.store.put_frame(
                 self.world, f"galaxy-{index:04d}", "galaxy",
                 {"x": index, "y": 0, "z": 0}, parent_frame_id="root",
@@ -153,14 +153,24 @@ class SpatialFrameStoreTests(unittest.TestCase):
         first = self.store.list_frames_page(self.world, limit=500, offset=0)
         second = self.store.list_frames_page(self.world, limit=500, offset=500)
         subtree = self.store.list_subtree_page(self.world, "root", max_depth=1, limit=500)
-        self.assertEqual(first["total"], 501)
+        self.assertEqual(first["total"], 1001)
         self.assertEqual(len(first["items"]), 500)
         self.assertTrue(first["has_more"])
-        self.assertEqual(len(second["items"]), 1)
-        self.assertFalse(second["has_more"])
-        self.assertEqual(subtree["total"], 501)
+        self.assertEqual(len(second["items"]), 500)
+        self.assertTrue(second["has_more"])
+        self.assertEqual(subtree["total"], 1001)
         self.assertEqual(len(subtree["items"]), 500)
         self.assertTrue(subtree["has_more"])
+        tiles = self.store.query_child_tiles(
+            self.world, "root",
+            {"min_x": "0", "max_x": "1000", "min_y": "-1", "max_y": "1",
+             "min_z": "-1", "max_z": "1"},
+            tile_size_m="100", limit=500,
+        )
+        self.assertEqual(tiles["total_children"], 1000)
+        self.assertEqual(tiles["matched_count"], 1000)
+        self.assertEqual(len(tiles["items"]), 500)
+        self.assertTrue(tiles["has_more"])
 
 
     def test_decimal_spatial_tile_query_filters_and_groups_children(self):
