@@ -171,7 +171,7 @@ export default function SpatialFramePanel({
       min_z:String(-halfDepth),max_z:String(halfDepth),
     }:tileBounds
     const query = new URLSearchParams({
-      ...activeBounds, tile_size_m: tileSize, limit: '100',
+      ...activeBounds, tile_size_m: tileSize, limit: '500',
       offset: String(offset), candidate_offset: String(candidateOffset),
     })
     const cacheKey = worldId + '|' + parentId + '|' + query.toString()
