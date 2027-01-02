@@ -458,6 +458,29 @@ class WorldEventStore:
                 WHERE world_id=? ORDER BY entity_id""",
                 (world_id,),
             ).fetchall()
+            prefix = world_id + "::"
+            topology_rows = conn.execute(
+                "SELECT id,entity_type,name,description,lifecycle_status,created_at,updated_at "
+                "FROM world_entities WHERE substr(name,1,?)=? ORDER BY id",
+                (len(prefix), prefix),
+            ).fetchall()
+            topology_ids = [row["id"] for row in topology_rows]
+            if topology_ids:
+                placeholders = ",".join("?" for _ in topology_ids)
+                relation_rows = conn.execute(
+                    "SELECT source_entity_id,target_entity_id,relation,note,created_at "
+                    f"FROM world_entity_relations WHERE source_entity_id IN ({placeholders}) "
+                    f"AND target_entity_id IN ({placeholders}) ORDER BY source_entity_id,target_entity_id,relation",
+                    (*topology_ids, *topology_ids),
+                ).fetchall()
+                source_rows = conn.execute(
+                    "SELECT entity_id,record_id,relation,note,created_at FROM entity_sources "
+                    f"WHERE entity_id IN ({placeholders}) ORDER BY entity_id,record_id,relation",
+                    topology_ids,
+                ).fetchall()
+            else:
+                relation_rows = []
+                source_rows = []
             snapshot = {
                 "world_id": world_id,
                 "tick": tick,
@@ -466,6 +489,10 @@ class WorldEventStore:
                      "state_version": row["state_version"]}
                     for row in rows
                 ],
+                "world_entities": [dict(row) for row in topology_rows],
+                "world_entity_relations": [dict(row) for row in relation_rows],
+                "entity_sources": [dict(row) for row in source_rows],
+                "topology_version": 1,
             }
             snapshot_json = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
             existing = conn.execute(
@@ -533,6 +560,72 @@ class WorldEventStore:
             snapshot = json.loads(snapshot_row["snapshot_json"])
             now = _now()
             restored = []
+            topology_entities = snapshot.get("world_entities", [])
+            topology_ids = [item["id"] for item in topology_entities]
+            prefix = snapshot_row["world_id"] + "::"
+            current_fixture_rows = conn.execute(
+                "SELECT id FROM world_entities WHERE substr(name,1,?)=?",
+                (len(prefix), prefix),
+            ).fetchall()
+            current_fixture_ids = [row["id"] for row in current_fixture_rows]
+            extra_ids = sorted(set(current_fixture_ids) - set(topology_ids))
+            for entity in topology_entities:
+                existing_entity = conn.execute(
+                    "SELECT id FROM world_entities WHERE id=?", (entity["id"],)
+                ).fetchone()
+                name_conflict = conn.execute(
+                    "SELECT id FROM world_entities WHERE entity_type=? AND name=? AND id<>?",
+                    (entity["entity_type"], entity["name"], entity["id"]),
+                ).fetchone()
+                if name_conflict:
+                    conn.rollback()
+                    raise EventConflictError("快照实体名称已被其他实体占用，拒绝覆盖")
+                if existing_entity:
+                    conn.execute(
+                        "UPDATE world_entities SET entity_type=?,name=?,description=?,lifecycle_status=?,updated_at=? WHERE id=?",
+                        (entity["entity_type"], entity["name"], entity["description"],
+                         entity["lifecycle_status"], now, entity["id"]),
+                    )
+                else:
+                    conn.execute(
+                        "INSERT INTO world_entities(id,entity_type,name,description,lifecycle_status,created_at,updated_at) "
+                        "VALUES(?,?,?,?,?,?,?)",
+                        (entity["id"], entity["entity_type"], entity["name"], entity["description"],
+                         entity["lifecycle_status"], entity["created_at"], now),
+                    )
+            if extra_ids:
+                placeholders = ",".join("?" for _ in extra_ids)
+                conn.execute(
+                    f"UPDATE world_entities SET lifecycle_status='RETIRED',updated_at=? WHERE id IN ({placeholders})",
+                    (now, *extra_ids),
+                )
+                conn.execute(
+                    f"DELETE FROM world_entity_relations WHERE source_entity_id IN ({placeholders}) "
+                    f"OR target_entity_id IN ({placeholders})",
+                    (*extra_ids, *extra_ids),
+                )
+            if current_fixture_ids:
+                placeholders = ",".join("?" for _ in current_fixture_ids)
+                conn.execute(
+                    f"DELETE FROM world_entity_relations WHERE source_entity_id IN ({placeholders}) "
+                    f"AND target_entity_id IN ({placeholders})",
+                    (*current_fixture_ids, *current_fixture_ids),
+                )
+            for relation in snapshot.get("world_entity_relations", []):
+                conn.execute(
+                    "INSERT INTO world_entity_relations(source_entity_id,target_entity_id,relation,note,created_at) "
+                    "VALUES(?,?,?,?,?)",
+                    (relation["source_entity_id"], relation["target_entity_id"], relation["relation"],
+                     relation["note"], relation["created_at"]),
+                )
+            if topology_ids:
+                placeholders = ",".join("?" for _ in topology_ids)
+                conn.execute(f"DELETE FROM entity_sources WHERE entity_id IN ({placeholders})", topology_ids)
+            for source in snapshot.get("entity_sources", []):
+                conn.execute(
+                    "INSERT INTO entity_sources(entity_id,record_id,relation,note,created_at) VALUES(?,?,?,?,?)",
+                    (source["entity_id"], source["record_id"], source["relation"], source["note"], source["created_at"]),
+                )
             for item in snapshot["entities"]:
                 entity_id = item["entity_id"]
                 current = conn.execute(
@@ -579,6 +672,9 @@ class WorldEventStore:
                 "world_id": snapshot_row["world_id"],
                 "tick": snapshot_row["tick"],
                 "entity_count": len(restored),
+                "topology_entity_count": len(topology_entities),
+                "relation_count": len(snapshot.get("world_entity_relations", [])),
+                "retired_entity_count": len(extra_ids),
                 "restored_entities": restored,
                 "created_at": now,
             }
