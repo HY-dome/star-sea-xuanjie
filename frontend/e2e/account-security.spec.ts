@@ -143,9 +143,13 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   const viewportLoadCounter = page.getByLabel('相机视野加载计数')
   const viewportLoadsBefore = Number((await viewportLoadCounter.textContent())?.match(/\\d+/)?.[0] ?? 0)
   await page.getByRole('button', { name: '开启相机视野自动加载' }).click()
-  const viewportTileRequest = page.waitForRequest(request =>
-    request.url().includes('/tiles?') && request.url().includes('min_z=') && request.url().includes('max_z='),
-  )
+  const viewportTileRequest = page.waitForRequest(request => {
+    const url = new URL(request.url())
+    return url.pathname.endsWith('/tiles') &&
+      url.searchParams.has('min_z') && url.searchParams.has('max_z') &&
+      url.searchParams.get('min_z') !== '-1000000' &&
+      url.searchParams.get('max_z') !== '1000000'
+  })
   const universeCanvas = page.locator('.universe canvas')
   const canvasBounds = await universeCanvas.boundingBox()
   if (!canvasBounds) throw new Error('三维画布未生成布局边界')
