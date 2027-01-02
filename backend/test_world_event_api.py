@@ -1,6 +1,9 @@
 import os
 import tempfile
 import unittest
+import tracemalloc
+
+tracemalloc.start(10)
 from pathlib import Path
 
 try:
