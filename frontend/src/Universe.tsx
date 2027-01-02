@@ -80,7 +80,8 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
    frustum.setFromProjectionMatrix(projectionView)
    objects.forEach(o=>{
     o.lod.update(camera)
-    o.pivot.visible=frustum.intersectsObject(o.mesh)
+    // 只隐藏当前天体LOD，不隐藏父级pivot，避免误隐藏仍在视野内的子天体。
+    o.lod.visible=frustum.intersectsObject(o.mesh)
    })
    stars.rotation.y+=.00008
    renderer.render(scene,camera);frame++
