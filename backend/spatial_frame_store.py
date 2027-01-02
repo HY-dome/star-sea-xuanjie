@@ -34,6 +34,7 @@ class SpatialFrameStore:
                     level TEXT NOT NULL,
                     unit TEXT NOT NULL,
                     position_json TEXT NOT NULL,
+                    orientation_json TEXT NOT NULL DEFAULT '{"x":0,"y":0,"z":0,"w":1}',
                     entity_id TEXT,
                     source_reference TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
@@ -72,7 +73,8 @@ class SpatialFrameStore:
 
     def put_frame(self, world_id: str, frame_id: str, level: str,
                   position: dict, unit: str = "m", parent_frame_id: str | None = None,
-                  entity_id: str | None = None, source_reference: str = "") -> dict:
+                  entity_id: str | None = None, source_reference: str = "",
+                  orientation: dict | None = None) -> dict:
         world_id, frame_id = self._validate_identity(world_id, frame_id)
         if level not in LEVELS:
             raise SpatialFrameError("空间层级标识无效")
@@ -90,9 +92,10 @@ class SpatialFrameStore:
         try:
             compose_hierarchical_position([{
                 "id": frame_id, "level": level, "parent_id": None,
-                "unit": unit, "position": position,
+                "unit": unit, "position": position, "orientation": orientation,
             }])
             position_json = json.dumps(position, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            orientation_json = json.dumps(orientation or {"x": 0, "y": 0, "z": 0, "w": 1}, sort_keys=True, separators=(",", ":"), allow_nan=False)
         except (ValueError, TypeError) as exc:
             raise SpatialFrameError(str(exc)) from exc
         now = _now()
@@ -143,13 +146,13 @@ class SpatialFrameStore:
             created_at = existing["created_at"] if existing else now
             conn.execute("""
                 INSERT INTO spatial_reference_frames
-                (world_id,frame_id,parent_frame_id,level,unit,position_json,entity_id,source_reference,created_at,updated_at)
-                VALUES(?,?,?,?,?,?,?,?,?,?)
+                (world_id,frame_id,parent_frame_id,level,unit,position_json,orientation_json,entity_id,source_reference,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(world_id,frame_id) DO UPDATE SET
                     parent_frame_id=excluded.parent_frame_id,level=excluded.level,unit=excluded.unit,
-                    position_json=excluded.position_json,entity_id=excluded.entity_id,
+                    position_json=excluded.position_json,orientation_json=excluded.orientation_json,entity_id=excluded.entity_id,
                     source_reference=excluded.source_reference,updated_at=excluded.updated_at
-            """, (world_id, frame_id, parent_frame_id, level, unit, position_json,
+            """, (world_id, frame_id, parent_frame_id, level, unit, position_json, orientation_json,
                   entity_id.strip() if entity_id else None, source_reference, created_at, now))
             conn.commit()
         return self.get_frame(world_id, frame_id)
@@ -158,6 +161,7 @@ class SpatialFrameStore:
     def _public(row: sqlite3.Row) -> dict:
         item = dict(row)
         item["position"] = json.loads(item.pop("position_json"))
+        item["orientation"] = json.loads(item.pop("orientation_json", '{"x":0,"y":0,"z":0,"w":1}'))
         return item
 
     def get_frame(self, world_id: str, frame_id: str) -> dict | None:
@@ -383,7 +387,7 @@ class SpatialFrameStore:
                 chain.append({
                     "id": item["frame_id"], "level": item["level"],
                     "parent_id": item["parent_frame_id"], "unit": item["unit"],
-                    "position": item["position"],
+                    "position": item["position"], "orientation": item["orientation"],
                 })
                 cursor = item["parent_frame_id"]
         chain.reverse()
