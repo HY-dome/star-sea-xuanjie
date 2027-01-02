@@ -7,7 +7,7 @@ export const layers = [
  ['U10','诸天长垣','宇宙防线与封印结构'],['U11','现世诸天','可观测宇宙与探索边界']
 ] as const
 
-export type Body = { entityId?:string; parentId?:string|null; entityType?:string; position?:{x:number;y:number;z:number}; stateVersion?:number; name:string; kind:string; distance:number; size:number; color:string; orbit:number; phase:number; description:string }
+export type Body = { entityId?:string; parentId?:string|null; entityType?:string; position?:{x:number;y:number;z:number}; orientation?:{x:number;y:number;z:number;w:number}; stateVersion?:number; name:string; kind:string; distance:number; size:number; color:string; orbit:number; phase:number; description:string }
 export const bodies: Body[] = [
  {name:'玄初星',kind:'幻想行星',distance:5.5,size:.24,color:'#69d8ff',orbit:1.15,phase:0,description:'星海玄界核心世界设定，坐标与天文参数待建立。'},
  {name:'天阳',kind:'恒星系统示例',distance:2.3,size:.42,color:'#ffc66d',orbit:.6,phase:1.4,description:'九曜系统之一；当前为概念演示对象。'},
