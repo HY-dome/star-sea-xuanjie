@@ -6,6 +6,7 @@ type SpatialFrame = {
   level: string
   unit: string
   position: { x: string | number; y: string | number; z: string | number }
+  orientation?: { x: number; y: number; z: number; w: number }
   entity_id?: string | null
 }
 
@@ -91,10 +92,13 @@ export default function SpatialFramePanel({
     tileCache.current.clear()
     setFrames([])
     setSubtree(null)
+    setActiveReferenceFrameId(undefined)
     setTileResult(null)
     void loadFrames()
     return () => tileAbort.current?.abort()
   }, [worldId])
+
+  useEffect(() => { setActiveReferenceFrameId(activeFrameId) }, [activeFrameId])
 
   const saveFrame = async () => {
     if (!frameId.trim() || busy) return
@@ -245,7 +249,7 @@ export default function SpatialFramePanel({
   return <section className="fixture-toolbar" style={{ display: 'block', marginTop: 12 }}>
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
       <b>多尺度空间参考系目录</b>
-      {activeReferenceFrameId && <span style={{ fontSize: 11 }}>当前局部原点：{activeReferenceFrameId}</span>}
+      {(activeReferenceFrameId || activeFrameId) && <span style={{ fontSize: 11 }}>当前局部原点：{activeReferenceFrameId || activeFrameId}</span>}
       <span>{status}</span>
     </div>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 8, marginTop: 10 }}>
