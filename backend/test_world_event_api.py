@@ -236,6 +236,58 @@ class WorldEventApiTests(unittest.TestCase):
         self.assertEqual(state["state"]["resources"]["spirit_stone"], 38)
         self.assertEqual(state["state_version"], 2)
 
+    def test_http_snapshot_create_inspect_and_idempotent_restore(self):
+        initial = self.client.post(
+            "/api/v1/simulation/events",
+            json={
+                "world_id": self.world_id, "entity_id": self.entity_id,
+                "event_type": "STATE_PATCH", "payload": {"patch": {"population": 100}},
+                "idempotency_key": "snapshot-api-initial", "expected_state_version": 0,
+            },
+        ).json()
+        tick = self.client.post(
+            f"/api/v1/simulation/worlds/{self.world_id}/ticks/0/execute"
+        )
+        self.assertEqual(tick.status_code, 200, tick.text)
+
+        created = self.client.post(
+            f"/api/v1/simulation/worlds/{self.world_id}/ticks/0/snapshot"
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        snapshot_id = created.json()["snapshot_id"]
+        inspected = self.client.get(f"/api/v1/simulation/snapshots/{snapshot_id}")
+        self.assertEqual(inspected.status_code, 200, inspected.text)
+        self.assertEqual(inspected.json()["snapshot"]["entities"][0]["state"]["population"], 100)
+
+        later = self.client.post(
+            "/api/v1/simulation/events",
+            json={
+                "world_id": self.world_id, "entity_id": self.entity_id,
+                "event_type": "STATE_PATCH", "payload": {"patch": {"population": 250}},
+                "idempotency_key": "snapshot-api-later", "expected_state_version": 1,
+            },
+        ).json()
+        self.client.post(f"/api/v1/simulation/events/{later['event_id']}/execute")
+
+        restored = self.client.post(
+            f"/api/v1/simulation/snapshots/{snapshot_id}/restore",
+            json={"restore_key": "api-restore-key-001"},
+        )
+        self.assertEqual(restored.status_code, 200, restored.text)
+        self.assertFalse(restored.json()["replayed"])
+        replay = self.client.post(
+            f"/api/v1/simulation/snapshots/{snapshot_id}/restore",
+            json={"restore_key": "api-restore-key-001"},
+        )
+        self.assertTrue(replay.json()["replayed"])
+
+        state = self.client.get(
+            f"/api/v1/simulation/entities/{self.entity_id}/state",
+            params={"world_id": self.world_id},
+        ).json()
+        self.assertEqual(state["state"]["population"], 100)
+        self.assertEqual(state["state_version"], 3)
+
     def test_http_simulation_tick_executes_due_events_in_priority_order(self):
         low = self.client.post(
             "/api/v1/simulation/events",
