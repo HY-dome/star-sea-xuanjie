@@ -23,6 +23,7 @@ from spatial_frame_store import SpatialFrameStore, SpatialFrameError
 
 from content_ingest import ContentStore, inspect_content, load_manifest, validate_manifest
 from world_rule_registry import WorldRuleStore, RuleValidationError, RuleConflictError, RuleNotFoundError
+from world_rule_dependencies import RuleDependencyStore, RuleDependencyError, RuleDependencyConflict
 
 app = FastAPI(title="星海玄界服务接口", description="星海玄界数字宇宙应用后端服务", version="0.2.28")
 cors_origins = [origin.strip() for origin in os.getenv(
@@ -128,6 +129,7 @@ world_event_store = WorldEventStore(DB_PATH)
 world_clock_store = WorldClockStore(DB_PATH)
 spatial_frame_store = SpatialFrameStore(DB_PATH)
 world_rule_store = WorldRuleStore(DB_PATH)
+world_rule_dependency_store = RuleDependencyStore(DB_PATH)
 
 
 class SimulationSocketHub:
@@ -1315,3 +1317,45 @@ def transition_world_rule(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except RuleValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class WorldRuleDependencyRequest(BaseModel):
+    depends_on_rule_id: str = Field(min_length=1, max_length=128)
+    min_version: int = Field(default=1, ge=1)
+    max_version: int | None = Field(default=None, ge=1)
+
+
+@app.post("/api/v1/world/rules/{rule_id}/dependencies")
+def add_world_rule_dependency(
+    rule_id: str,
+    request: WorldRuleDependencyRequest,
+    authorization: str = Header(default="", alias="Authorization"),
+):
+    _require_admin_token(authorization)
+    try:
+        return world_rule_dependency_store.add_dependency(
+            rule_id, request.depends_on_rule_id, request.min_version, request.max_version,
+        )
+    except RuleDependencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuleDependencyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/rules/{rule_id}/dependencies")
+def list_world_rule_dependencies(rule_id: str):
+    try:
+        return world_rule_dependency_store.list_dependencies(rule_id)
+    except RuleDependencyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/rules/{rule_id}/dependency-resolution")
+def resolve_world_rule_dependencies(
+    rule_id: str,
+    require_published: bool = Query(default=False),
+):
+    try:
+        return world_rule_dependency_store.resolve(rule_id, require_published=require_published)
+    except RuleDependencyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
