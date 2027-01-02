@@ -23,7 +23,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   const finite=coordinates.filter(position=>Number.isFinite(position.x)&&Number.isFinite(position.y)&&Number.isFinite(position.z))
   const requested=Number(spatialTileSizeM)
   return Math.max(Number.isFinite(requested)?requested:0,...finite.flatMap(position=>[Math.abs(position.x),Math.abs(position.y),Math.abs(position.z)]),1)/10
- },[spatialFrames,spatialMetersPerSceneUnit])
+ },[spatialFrames,spatialTileSizeM])
  const spatialBodies=useMemo(()=>{
   if(!spatialFrames?.length)return [] as Body[]
   const coordinates=spatialFrames.map(frame=>({
@@ -42,7 +42,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
     description:'父参考系局部坐标（米）：x='+frame.position_m.x+'，y='+frame.position_m.y+'，z='+frame.position_m.z+'。瓦片：'+frame.tile_key+'。当前场景按本次加载区域自动适配显示比例，不能与其他区域直接比较绝对尺度。',
    }]
   })
- },[spatialFrames,spatialTileSizeM])
+ },[spatialFrames,spatialMetersPerSceneUnit])
  const visibleBodies=useMemo(()=>[...baseBodies,...spatialBodies],[baseBodies,spatialBodies])
  const state=useRef({running,speed,mode,onSelect,onViewportChange,onSimulationUpdate,onStreamConnected})
  state.current={running,speed,mode,onSelect,onViewportChange,onSimulationUpdate,onStreamConnected}
