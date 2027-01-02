@@ -102,5 +102,25 @@ class SpatialFrameStoreTests(unittest.TestCase):
         with self.assertRaises(SpatialFrameError):
             self.store.list_subtree_page(self.world, "root", limit=501)
 
+
+    def test_large_frame_catalog_pages_without_loading_all_rows(self):
+        self.store.put_frame(self.world, "root", "universe", {"x": 0, "y": 0, "z": 0})
+        for index in range(500):
+            self.store.put_frame(
+                self.world, f"galaxy-{index:04d}", "galaxy",
+                {"x": index, "y": 0, "z": 0}, parent_frame_id="root",
+            )
+        first = self.store.list_frames_page(self.world, limit=500, offset=0)
+        second = self.store.list_frames_page(self.world, limit=500, offset=500)
+        subtree = self.store.list_subtree_page(self.world, "root", max_depth=1, limit=500)
+        self.assertEqual(first["total"], 501)
+        self.assertEqual(len(first["items"]), 500)
+        self.assertTrue(first["has_more"])
+        self.assertEqual(len(second["items"]), 1)
+        self.assertFalse(second["has_more"])
+        self.assertEqual(subtree["total"], 501)
+        self.assertEqual(len(subtree["items"]), 500)
+        self.assertTrue(subtree["has_more"])
+
 if __name__ == "__main__":
     unittest.main()
