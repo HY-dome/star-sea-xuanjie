@@ -88,6 +88,7 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await expect(page.getByText(/实时状态流已连接/)).toBeVisible()
   await page.getByRole('button', { name: '推进模拟周期 1' }).click()
   await expect(page.getByText(/模拟周期 1 已完成/)).toBeVisible()
+  await page.getByRole('button', { name: '资料管理' }).click()
 
   const secondLogin = await request.post('/api/auth/login', { data: { username, password: adminPassword } })
   expect(secondLogin.status()).toBe(200)
