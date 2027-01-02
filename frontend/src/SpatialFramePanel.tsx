@@ -78,10 +78,11 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
         },
       )
       if (!response.ok) throw new Error('保存参考系失败：HTTP ' + response.status + ' ' + (await response.text()))
-      setStatus('参考系已保存：' + frameId.trim())
+      const savedFrameId = frameId.trim()
       setFrameId('')
       setComposed(null)
       await loadFrames()
+      setStatus('参考系已保存：' + savedFrameId)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : '参考系保存失败')
     } finally {
