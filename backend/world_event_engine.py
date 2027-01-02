@@ -98,6 +98,34 @@ class WorldEventStore:
                     FOREIGN KEY(event_id) REFERENCES world_event_queue(event_id)
                 );
             """)
+            event_columns = {row["name"] for row in conn.execute("PRAGMA table_info(world_event_queue)")}
+            if "scheduled_tick" not in event_columns:
+                conn.execute("ALTER TABLE world_event_queue ADD COLUMN scheduled_tick INTEGER NOT NULL DEFAULT 0")
+            if "priority" not in event_columns:
+                conn.execute("ALTER TABLE world_event_queue ADD COLUMN priority INTEGER NOT NULL DEFAULT 100")
+            conn.executescript("""
+                CREATE TABLE IF NOT EXISTS world_simulation_ticks (
+                    world_id TEXT NOT NULL,
+                    tick INTEGER NOT NULL CHECK(tick >= 0),
+                    status TEXT NOT NULL CHECK(status IN ('RUNNING','COMPLETED')),
+                    event_count INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    completed_at TEXT,
+                    PRIMARY KEY(world_id, tick)
+                );
+                CREATE TABLE IF NOT EXISTS world_simulation_tick_events (
+                    world_id TEXT NOT NULL,
+                    tick INTEGER NOT NULL,
+                    event_id TEXT NOT NULL,
+                    sequence_no INTEGER NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'PENDING',
+                    result_json TEXT,
+                    PRIMARY KEY(world_id, tick, event_id),
+                    UNIQUE(world_id, tick, sequence_no),
+                    FOREIGN KEY(world_id, tick) REFERENCES world_simulation_ticks(world_id, tick),
+                    FOREIGN KEY(event_id) REFERENCES world_event_queue(event_id)
+                );
+            """)
 
     @staticmethod
     def _public(row: sqlite3.Row) -> dict[str, Any]:
@@ -113,6 +141,8 @@ class WorldEventStore:
         payload: dict[str, Any],
         idempotency_key: str,
         expected_state_version: int | None = None,
+        scheduled_tick: int = 0,
+        priority: int = 100,
     ) -> dict[str, Any]:
         world_id = world_id.strip()
         entity_id = entity_id.strip()
@@ -127,6 +157,10 @@ class WorldEventStore:
             raise EventValidationError("不支持的事件类型")
         if expected_state_version is not None and expected_state_version < 0:
             raise EventValidationError("expected_state_version不能小于0")
+        if scheduled_tick < 0:
+            raise EventValidationError("scheduled_tick不能小于0")
+        if priority < 0 or priority > 1000:
+            raise EventValidationError("priority必须在0至1000之间")
         if not isinstance(payload, dict):
             raise EventValidationError("payload必须是JSON对象")
         if event_type == "STATE_PATCH":
@@ -166,10 +200,10 @@ class WorldEventStore:
             conn.execute(
                 """INSERT INTO world_event_queue
                 (event_id,world_id,entity_id,event_type,status,payload_json,idempotency_key,
-                 expected_state_version,created_at,updated_at)
-                VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                 expected_state_version,scheduled_tick,priority,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (event_id, world_id, entity_id, event_type, "READY", payload_json,
-                 idempotency_key, expected_state_version, now, now),
+                 idempotency_key, expected_state_version, scheduled_tick, priority, now, now),
             )
             row = conn.execute("SELECT * FROM world_event_queue WHERE event_id=?", (event_id,)).fetchone()
             conn.commit()
@@ -282,6 +316,106 @@ class WorldEventStore:
                 "SELECT * FROM world_event_queue WHERE event_id=?", (event_id,)
             ).fetchone()
             return {**self._public(completed), "already_executed": False}
+
+    def run_tick(self, world_id: str, tick: int) -> dict[str, Any]:
+        """按确定性顺序执行一个模拟周期；中断后可重入恢复。"""
+        world_id = world_id.strip()
+        if not world_id or len(world_id) > 128:
+            raise EventValidationError("world_id不能为空且不能超过128个字符")
+        if isinstance(tick, bool) or not isinstance(tick, int) or tick < 0:
+            raise EventValidationError("tick必须是非负整数")
+        now = _now()
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            tick_row = conn.execute(
+                "SELECT * FROM world_simulation_ticks WHERE world_id=? AND tick=?",
+                (world_id, tick),
+            ).fetchone()
+            if tick_row and tick_row["status"] == "COMPLETED":
+                rows = conn.execute(
+                    """SELECT e.*,te.sequence_no,te.status AS tick_event_status
+                    FROM world_simulation_tick_events te
+                    JOIN world_event_queue e ON e.event_id=te.event_id
+                    WHERE te.world_id=? AND te.tick=? ORDER BY te.sequence_no""",
+                    (world_id, tick),
+                ).fetchall()
+                conn.commit()
+                return {"world_id": world_id, "tick": tick, "status": "COMPLETED",
+                        "event_count": len(rows), "events": [self._public(row) for row in rows],
+                        "replayed": True}
+            if not tick_row:
+                latest = conn.execute(
+                    "SELECT tick,status FROM world_simulation_ticks WHERE world_id=? ORDER BY tick DESC LIMIT 1",
+                    (world_id,),
+                ).fetchone()
+                if latest and latest["status"] != "COMPLETED":
+                    conn.rollback()
+                    raise EventConflictError("上一模拟周期尚未完成，必须先恢复该周期")
+                if latest and tick <= latest["tick"]:
+                    conn.rollback()
+                    raise EventConflictError("新的模拟周期必须大于上一个已完成周期")
+                conn.execute(
+                    "INSERT INTO world_simulation_ticks(world_id,tick,status,created_at) VALUES(?,?,?,?)",
+                    (world_id, tick, "RUNNING", now),
+                )
+                due = conn.execute(
+                    """SELECT event_id FROM world_event_queue
+                    WHERE world_id=? AND status='READY' AND scheduled_tick<=?
+                    ORDER BY scheduled_tick ASC,priority ASC,created_at ASC,event_id ASC""",
+                    (world_id, tick),
+                ).fetchall()
+                for sequence_no, row in enumerate(due, start=1):
+                    conn.execute(
+                        """INSERT INTO world_simulation_tick_events
+                        (world_id,tick,event_id,sequence_no,status)
+                        VALUES(?,?,?,?, 'PENDING')""",
+                        (world_id, tick, row["event_id"], sequence_no),
+                    )
+                conn.execute(
+                    "UPDATE world_simulation_ticks SET event_count=? WHERE world_id=? AND tick=?",
+                    (len(due), world_id, tick),
+                )
+            pending = conn.execute(
+                """SELECT event_id,sequence_no FROM world_simulation_tick_events
+                WHERE world_id=? AND tick=? AND status='PENDING' ORDER BY sequence_no""",
+                (world_id, tick),
+            ).fetchall()
+            conn.commit()
+
+        results = []
+        for item in pending:
+            try:
+                result = self.execute_event(item["event_id"])
+            except EventConflictError:
+                result = self.get_event(item["event_id"])
+                if result is None:
+                    raise
+            with self._connect() as conn:
+                conn.execute(
+                    """UPDATE world_simulation_tick_events
+                    SET status=?,result_json=?
+                    WHERE world_id=? AND tick=? AND event_id=?""",
+                    (result["status"], json.dumps(result, ensure_ascii=False, sort_keys=True),
+                     world_id, tick, item["event_id"]),
+                )
+            results.append(result)
+
+        with self._connect() as conn:
+            conn.execute(
+                """UPDATE world_simulation_ticks SET status='COMPLETED',completed_at=?
+                WHERE world_id=? AND tick=?""",
+                (_now(), world_id, tick),
+            )
+            rows = conn.execute(
+                """SELECT e.*,te.sequence_no,te.status AS tick_event_status
+                FROM world_simulation_tick_events te
+                JOIN world_event_queue e ON e.event_id=te.event_id
+                WHERE te.world_id=? AND te.tick=? ORDER BY te.sequence_no""",
+                (world_id, tick),
+            ).fetchall()
+        return {"world_id": world_id, "tick": tick, "status": "COMPLETED",
+                "event_count": len(rows), "events": [self._public(row) for row in rows],
+                "replayed": False}
 
     def cancel_event(self, event_id: str) -> dict[str, Any]:
         with self._connect() as conn:
