@@ -16,6 +16,8 @@ export default function App(){
  const [testWorldBodies,setTestWorldBodies]=useState<Body[]>([])
  const [testWorldId,setTestWorldId]=useState<string|undefined>(undefined)
  const [testWorldStatus,setTestWorldStatus]=useState('尚未载入数据库测试宇宙')
+ const [simulationTick,setSimulationTick]=useState(0)
+ const [tickBusy,setTickBusy]=useState(false)
  const activeLayer=useMemo(()=>layers.find(x=>x[0]===layer),[layer])
  const loadTestWorld=async()=>{
   try{
@@ -34,13 +36,41 @@ export default function App(){
     name:entity.name,kind:entity.kind,distance:entity.distance,size:entity.size,
     color:entity.color,orbit:entity.orbit,phase:entity.phase,description:entity.description,
    }))
-   setTestWorldBodies(loaded);setTestWorldId(worldId)
-   setTestWorldStatus('数据库已载入：'+data.entity_count+' 个实体，实时状态流已连接')
+   setTestWorldBodies(loaded);setTestWorldId(worldId);setSimulationTick(0)
+   const firstSelectable=loaded.find(item=>item.kind==='PLANET')??loaded[0]
+   if(firstSelectable)setSelected(firstSelectable)
+   setTestWorldStatus('数据库已载入：'+data.entity_count+' 个实体，正在建立实时状态流')
   }catch(error){setTestWorldStatus(error instanceof Error?error.message:'测试宇宙载入失败')}
  }
  const handleSimulationUpdate=(message:any)=>{
   if(message.message_type==='STREAM_ERROR')setTestWorldStatus('实时通信异常：'+message.payload.state.error)
-  else if(message.message_type==='ENTITY_STATE_UPDATED'||message.message_type==='ENTITY_STATE_RESTORED')setTestWorldStatus('已收到实体状态更新：'+message.entity_id+' · v'+message.state_version)
+  else if(message.message_type==='ENTITY_STATE_UPDATED'||message.message_type==='ENTITY_STATE_RESTORED'){
+   setTestWorldStatus('已收到实体状态更新：'+message.entity_id+' · v'+message.state_version)
+   setTestWorldBodies(current=>current.map(item=>item.entityId===message.entity_id?{...item,stateVersion:message.state_version}:item))
+   setSelected(current=>current.entityId===message.entity_id?{...current,stateVersion:message.state_version}:current)
+  }
+ }
+ const advanceTestTick=async()=>{
+  if(!testWorldId||!selected.entityId){setTestWorldStatus('请先载入测试宇宙并选择一个数据库实体。');return}
+  if(tickBusy)return
+  setTickBusy(true)
+  try{
+   const token=sessionStorage.getItem('xuanjie_admin_token')
+   if(!token)throw new Error('管理员会话已失效，请重新登录。')
+   const tick=simulationTick+1
+   const submitted=await fetch('/api/v1/simulation/events',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({
+    world_id:testWorldId,entity_id:selected.entityId,event_type:'STATE_PATCH',
+    payload:{patch:{simulation_tick:tick,visual_pulse:tick,last_action:'浏览器手动推进模拟周期'}},
+    idempotency_key:'browser-tick-'+tick+'-'+selected.entityId,
+    expected_state_version:selected.stateVersion??0,scheduled_tick:tick,priority:50,
+   })})
+   if(!submitted.ok)throw new Error('提交模拟事件失败：HTTP '+submitted.status+' '+(await submitted.text()))
+   const result=await fetch('/api/v1/simulation/worlds/'+encodeURIComponent(testWorldId)+'/ticks/'+tick+'/execute',{method:'POST',headers:{Authorization:'Bearer '+token}})
+   if(!result.ok)throw new Error('推进模拟周期失败：HTTP '+result.status+' '+(await result.text()))
+   setSimulationTick(tick)
+   setTestWorldStatus('模拟周期 '+tick+' 已完成；执行事件 '+((await result.json()).event_count)+' 项')
+  }catch(error){setTestWorldStatus(error instanceof Error?error.message:'模拟周期执行失败')}
+  finally{setTickBusy(false)}
  }
  return <main className="app-shell">
   <header className="topbar"><div className="brand"><div className="brand-mark"><Orbit size={22}/></div><div><b>星海玄界</b><small>{zhCN.app.subtitle}</small></div></div>
@@ -57,7 +87,7 @@ export default function App(){
    <section className="main-area">
     <div className="page-heading"><div><div className="eyebrow">宇宙控制中心</div><h1>{panel==='overview'?'宇宙总览':panel==='layers'?'空间层级探索':panel==='bodies'?'天体档案':panel==='simulation'?'模拟实验室':panel==='admin'?'资料管理后台':'智能控制中心'}</h1><p>探索真实宇宙与星海玄界交汇的数字世界</p></div><button className="outline-btn"><Radio size={15}/> 系统运行正常</button></div>
     {panel==='admin'?<AdminPanel/>:<><div className="mode-switch"><span>运行模式</span>{(['hybrid','real','fantasy'] as Mode[]).map(m=><button key={m} onClick={()=>setMode(m)} className={mode===m?'chosen':''}>{m==='hybrid'?zhCN.modes.hybrid:m==='real'?zhCN.modes.real:zhCN.modes.fantasy}</button>)}</div>
-    <div className="fixture-toolbar"><button className="outline-btn" onClick={()=>void loadTestWorld()}><Database size={15}/> 载入数据库测试宇宙</button><span>{testWorldStatus}</span></div>
+    <div className="fixture-toolbar"><button className="outline-btn" onClick={()=>void loadTestWorld()}><Database size={15}/> 载入数据库测试宇宙</button><button className="outline-btn" onClick={()=>void advanceTestTick()} disabled={!testWorldId||tickBusy}>{tickBusy?'执行中…':'推进模拟周期 '+(simulationTick+1)}</button><span>{testWorldStatus}</span></div>
     <div className="scene-card"><Universe mode={mode} running={running} speed={speed} onSelect={setSelected} worldId={testWorldId} sceneBodies={testWorldBodies} onSimulationUpdate={handleSimulationUpdate}/><div className="scene-toolbar"><div className="toolbar-group"><button onClick={()=>setRunning(!running)}>{running?<Pause size={15}/>:<Play size={15}/>} {running?'暂停':zhCN.simulation.continue}</button><span className="tool-divider"/><Clock3 size={15}/><span>{zhCN.simulation.time}</span><select value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={0.25}>0.25×</option><option value={1}>1×</option><option value={5}>5×</option><option value={20}>20×</option></select></div><div className="toolbar-group"><span className="tiny-live"/> {zhCN.simulation.live}</div></div></div>
     <div className="info-grid">
      <div className="info-card layer-card"><div className="card-head"><span>当前空间层级</span><Layers3 size={16}/></div><h2>{activeLayer?.[1]}</h2><p>{activeLayer?.[2]}</p><div className="layer-progress"><span style={{width:`${(Number(layer.slice(1))/11)*100}%`}}/></div><small>{layer} / U11</small></div>
