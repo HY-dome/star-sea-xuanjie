@@ -20,6 +20,9 @@ export default function App(){
  const [tickBusy,setTickBusy]=useState(false)
  const [snapshotId,setSnapshotId]=useState<string|undefined>(undefined)
  const [snapshotBusy,setSnapshotBusy]=useState(false)
+ const [timelineEvents,setTimelineEvents]=useState<any[]>([])
+ const [timelineIndex,setTimelineIndex]=useState(0)
+ const [replayPreview,setReplayPreview]=useState<any|null>(null)
  const activeLayer=useMemo(()=>layers.find(x=>x[0]===layer),[layer])
  const loadTestWorld=async()=>{
   try{
