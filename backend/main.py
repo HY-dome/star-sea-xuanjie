@@ -307,6 +307,7 @@ async def simulation_stream(websocket: WebSocket, world_id: str, ticket: str):
     now = int(__import__("time").time())
     account = None
     with auth_store._connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS websocket_tickets (
                 ticket_hash TEXT PRIMARY KEY,
