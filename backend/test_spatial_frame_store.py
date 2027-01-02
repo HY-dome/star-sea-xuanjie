@@ -202,5 +202,36 @@ class SpatialFrameStoreTests(unittest.TestCase):
             {"child-0", "child-1", "child-2", "child-3"},
         )
 
+
+    def test_one_thousand_spatial_children_resume_in_bounded_batches(self):
+        self.store.put_frame(self.world, "root", "universe", {"x": 0, "y": 0, "z": 0})
+        for index in range(1000):
+            self.store.put_frame(
+                self.world, f"tile-child-{index:04d}", "galaxy",
+                {"x": str(index * 1000), "y": str(-(index % 7)), "z": "0"},
+                "m", "root",
+            )
+        candidate_offset = 0
+        collected = []
+        batches = 0
+        while True:
+            page = self.store.query_child_tiles(
+                self.world, "root",
+                {"min_x": "0", "max_x": "1000000", "min_y": "-10", "max_y": "1",
+                 "min_z": "-1", "max_z": "1"},
+                tile_size_m="10000", limit=500, max_candidates=250,
+                candidate_offset=candidate_offset,
+            )
+            collected.extend(item["frame_id"] for item in page["items"])
+            batches += 1
+            candidate_offset = page["next_candidate_offset"]
+            if page["scan_complete"]:
+                break
+            self.assertLessEqual(page["scanned_children"], 250)
+        self.assertEqual(batches, 4)
+        self.assertEqual(len(collected), 1000)
+        self.assertEqual(len(set(collected)), 1000)
+        self.assertEqual(candidate_offset, 1000)
+
 if __name__ == "__main__":
     unittest.main()
