@@ -409,6 +409,7 @@ class SpatialFrameStore:
             "migrations": [dict(row) for row in migrations],
             "integrity_check": integrity,
             "foreign_key_errors": len(foreign_key_errors),
+            "rollback_compatibility": "仅增加可忽略的姿态列；回退旧版读取器无需删除数据列",
             "compatible": "orientation_json" in columns and integrity == "ok" and not foreign_key_errors,
         }
 
