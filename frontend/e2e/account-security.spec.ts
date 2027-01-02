@@ -11,6 +11,12 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   expect(cameraPoint.x).toBeCloseTo(20, 10)
   expect(cameraPoint.y).toBeCloseTo(0, 10)
   expect(cameraPoint.z).toBeCloseTo(0, 10)
+  const rotatedCameraPoint = transformSpatialPoint(
+    { x: 0, y: 1, z: 0 }, 1, 1,
+    { position_m: { x: '0', y: '0', z: '0' }, orientation: { x: 0, y: 0, z: 0.7071067811865476, w: 0.7071067811865476 } },
+  )
+  expect(rotatedCameraPoint.x).toBeCloseTo(1, 10)
+  expect(rotatedCameraPoint.y).toBeCloseTo(0, 10)
   const adminPassword = 'Admin-' + randomBytes(24).toString('hex')
   const editorPassword = 'Editor-' + randomBytes(24).toString('hex')
   const resetPassword = 'Reset-' + randomBytes(24).toString('hex')
