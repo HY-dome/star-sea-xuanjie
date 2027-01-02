@@ -87,6 +87,40 @@ class WorldEventStoreTests(unittest.TestCase):
                 "world", "entity", "UNKNOWN", {"patch": {}}, "key"
             )
 
+    def test_resource_delta_adds_and_spends_balance_with_versions(self):
+        grant = self.store.submit_event(
+            "XH-TEST-UNIVERSE-001", "XH-TEST-PLANET-001", "RESOURCE_DELTA",
+            {"resource_key": "spirit_stone", "delta": 100}, "resource-grant", 0,
+        )
+        self.assertEqual(self.store.execute_event(grant["event_id"])["status"], "SUCCEEDED")
+        spend = self.store.submit_event(
+            "XH-TEST-UNIVERSE-001", "XH-TEST-PLANET-001", "RESOURCE_DELTA",
+            {"resource_key": "spirit_stone", "delta": -35}, "resource-spend", 1,
+        )
+        self.assertEqual(self.store.execute_event(spend["event_id"])["status"], "SUCCEEDED")
+        state = self.store.get_entity_state("XH-TEST-UNIVERSE-001", "XH-TEST-PLANET-001")
+        self.assertEqual(state["state"]["resources"]["spirit_stone"], 65)
+        self.assertEqual(state["state_version"], 2)
+
+    def test_resource_delta_rejects_insufficient_balance_without_mutation(self):
+        event = self.store.submit_event(
+            "XH-TEST-UNIVERSE-001", "XH-TEST-PLANET-001", "RESOURCE_DELTA",
+            {"resource_key": "spirit_stone", "delta": -1}, "resource-overdraft", 0,
+        )
+        result = self.store.execute_event(event["event_id"])
+        self.assertEqual(result["status"], "REJECTED")
+        self.assertIn("资源余额不足", result["error_message"])
+        state = self.store.get_entity_state("XH-TEST-UNIVERSE-001", "XH-TEST-PLANET-001")
+        self.assertFalse(state["exists"])
+        self.assertEqual(state["state_version"], 0)
+
+    def test_resource_delta_rejects_invalid_amount(self):
+        with self.assertRaises(EventValidationError):
+            self.store.submit_event(
+                "world", "entity", "RESOURCE_DELTA",
+                {"resource_key": "spirit_stone", "delta": float("nan")}, "bad-resource",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
