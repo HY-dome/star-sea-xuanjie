@@ -564,8 +564,14 @@ class WorldEventStore:
                     "ORDER BY source_entity_id,target_entity_id,relation",
                     (*current_ids, *current_ids),
                 ).fetchall()
+                current_sources = conn.execute(
+                    "SELECT entity_id,record_id,relation,note FROM entity_sources "
+                    f"WHERE entity_id IN ({placeholders}) ORDER BY entity_id,record_id,relation",
+                    current_ids,
+                ).fetchall()
             else:
                 current_relations = []
+                current_sources = []
         state_map = {row["entity_id"]: (json.loads(row["state_json"]), row["state_version"]) for row in current_states}
         saved_state_map = {item["entity_id"]: (item["state"], item["state_version"]) for item in snapshot["entities"]}
         saved_entity_map = {item["id"]: item for item in snapshot.get("world_entities", [])}
@@ -577,6 +583,14 @@ class WorldEventStore:
         current_relation_set = {
             (row["source_entity_id"], row["target_entity_id"], row["relation"], row["note"])
             for row in current_relations
+        }
+        saved_source_set = {
+            (item["entity_id"], item["record_id"], item["relation"], item["note"])
+            for item in snapshot.get("entity_sources", [])
+        }
+        current_source_set = {
+            (row["entity_id"], row["record_id"], row["relation"], row["note"])
+            for row in current_sources
         }
         changed_states = []
         for entity_id in sorted(set(saved_state_map) | set(state_map)):
@@ -605,6 +619,9 @@ class WorldEventStore:
             ),
             "added_relations": sorted(current_relation_set - saved_relations),
             "missing_relations": sorted(saved_relations - current_relation_set),
+            "added_sources": sorted(current_source_set - saved_source_set),
+            "missing_sources": sorted(saved_source_set - current_source_set),
+            "topology_comparable": snapshot.get("topology_version") == 1,
             "matches_snapshot": (
                 not changed_states
                 and set(saved_entity_map) == set(current_entity_map)
@@ -614,6 +631,8 @@ class WorldEventStore:
                     for eid in set(saved_entity_map) & set(current_entity_map)
                 )
                 and saved_relations == current_relation_set
+                and saved_source_set == current_source_set
+                and snapshot.get("topology_version") == 1
             ),
         }
 
@@ -694,7 +713,7 @@ class WorldEventStore:
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='world_entities'"
             ).fetchone() is not None
             extra_ids = []
-            if topology_available:
+            if topology_available and snapshot.get("topology_version") == 1:
                 prefix = snapshot_row["world_id"] + "::"
                 current_fixture_rows = conn.execute(
                     "SELECT id FROM world_entities WHERE substr(name,1,?)=?",
