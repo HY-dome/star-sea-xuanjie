@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { bodies, type Body } from './data'
+import { openSimulationStream, type SimulationStreamMessage } from './simulationStream'
 
-export default function Universe({mode, running, speed, onSelect}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void}) {
+export default function Universe({mode, running, speed, onSelect, worldId, onSimulationUpdate}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;onSimulationUpdate?:(message:SimulationStreamMessage)=>void}) {
  const host=useRef<HTMLDivElement>(null)
- const state=useRef({running,speed,mode,onSelect})
- state.current={running,speed,mode,onSelect}
+ const objectsRef=useRef<{mesh:THREE.Mesh;b:Body}[]>([])
+ const state=useRef({running,speed,mode,onSelect,onSimulationUpdate})
+ state.current={running,speed,mode,onSelect,onSimulationUpdate}
  useEffect(()=>{
   if(!host.current) return
   const el=host.current
@@ -39,6 +41,7 @@ export default function Universe({mode, running, speed, onSelect}:{mode:string;r
    mesh.userData.body=b
    return {pivot,mesh,b}
   })
+  objectsRef.current=objects
   const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2()
   const click=(e:MouseEvent)=>{const r=renderer.domElement.getBoundingClientRect();pointer.x=((e.clientX-r.left)/r.width)*2-1;pointer.y=-((e.clientY-r.top)/r.height)*2+1;raycaster.setFromCamera(pointer,camera);const hit=raycaster.intersectObjects(objects.map(o=>o.mesh))[0];if(hit)state.current.onSelect(hit.object.userData.body as Body)}
   renderer.domElement.addEventListener('click',click)
@@ -56,7 +59,27 @@ export default function Universe({mode, running, speed, onSelect}:{mode:string;r
   };animate()
   const resize=()=>{if(!el.isConnected)return;camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight)}
   const observer=new ResizeObserver(resize);observer.observe(el)
-  return ()=>{cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.dispose();el.removeChild(renderer.domElement);scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose()}})}
+  return ()=>{objectsRef.current=[];cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.dispose();el.removeChild(renderer.domElement);scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose()}})}
  },[])
+ useEffect(()=>{
+  if(!worldId)return
+  let active=true, disconnect:(()=>void)|undefined
+  void openSimulationStream(worldId,message=>{
+   const target=objectsRef.current.find(object=>object.b.entityId===message.entity_id)
+   if(target){
+    target.mesh.userData.simulationState=message.payload.state
+    target.mesh.userData.stateVersion=message.state_version
+   }
+   state.current.onSimulationUpdate?.(message)
+  }).then(close=>{
+   if(active)disconnect=close
+   else close()
+  }).catch(error=>state.current.onSimulationUpdate?.({
+   message_version:1,message_id:'connection-error',message_type:'STREAM_ERROR',
+   world_id:worldId,simulation_tick:null,entity_id:'',event_id:null,state_version:0,
+   payload:{world_id:worldId,entity_id:'',state:{error:error instanceof Error?error.message:'连接失败'},state_version:0,exists:false}
+  }))
+  return ()=>{active=false;disconnect?.()}
+ },[worldId])
  return <div className="universe" ref={host}><div className="scene-hint">按住拖动可旋转 · 滚动滚轮可缩放 · 点击天体查看信息</div><div className="scene-mode">{mode==='real'?'真实宇宙模式':mode==='fantasy'?'玄界模式':'双体系融合模式'}</div></div>
 }
