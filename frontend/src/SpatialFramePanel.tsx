@@ -222,7 +222,7 @@ export default function SpatialFramePanel({
     setViewportLoadCount(count => count + 1)
     setStatus('相机视野已更新，正在自动加载对应空间瓦片…')
     void loadTiles(0, 0, false, viewportBounds)
-  }, [autoViewportLoading, viewportBounds?.key, worldId, activeReferenceFrameId])
+  }, [autoViewportLoading, viewportBounds?.key, worldId])
 
   const enterReferenceFrame = (id: string) => {
     setActiveReferenceFrameId(id)
