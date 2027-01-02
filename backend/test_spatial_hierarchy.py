@@ -42,7 +42,7 @@ class SpatialHierarchyTests(unittest.TestCase):
              "position": {"x": "2", "y": "0", "z": "0"}},
         ])
         self.assertTrue(result["position_m"]["x"].startswith("100000000000000000000"))
-        self.assertTrue(result["position_m"]["y"].startswith("2000"))
+        self.assertAlmostEqual(float(result["position_m"]["y"]), 2000.0, places=8)
         self.assertAlmostEqual(float(result["orientation"]["z"]), half, places=12)
         self.assertEqual(result["coordinate_model"], "hierarchical-local-v2")
 
