@@ -94,7 +94,8 @@ export default function App(){
    const response=await fetch('/api/v1/simulation/worlds/'+encodeURIComponent(testWorldId)+'/timeline?limit=200')
    if(!response.ok)throw new Error('读取世界事件历史失败：HTTP '+response.status)
    const data=await response.json()
-   setTimelineEvents(data.events);setTimelineIndex(Math.max(0,data.events.length-1));setReplayPreview(null)\n   setTestWorldStatus('世界历史已载入：'+data.events.length+' 条事件记录（只读）')
+   setTimelineEvents(data.events);setTimelineIndex(Math.max(0,data.events.length-1));setReplayPreview(null)
+   setTestWorldStatus('世界历史已载入：'+data.events.length+' 条事件记录（只读）')
   }catch(error){setTestWorldStatus(error instanceof Error?error.message:'读取世界历史失败')}
  }
 
