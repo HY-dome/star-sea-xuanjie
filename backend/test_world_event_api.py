@@ -360,8 +360,16 @@ class WorldEventApiTests(unittest.TestCase):
         planet = next(item for item in seeded["entities"] if item["kind"] == "PLANET")
         city = next(item for item in seeded["entities"] if item["kind"] == "CITY")
         main.content_store.link_entities(planet["id"], city["id"], "RELATED_TO", "快照之后新增关系")
+        source = main.content_store.ingest("snapshot-source-evidence.md", "用于快照来源关联恢复测试")
+        main.content_store.link_entity_source(planet["id"], source["id"], "EVIDENCE", "快照来源关联")
+        with main.content_store._connect() as conn:
+            conn.execute(
+                "DELETE FROM entity_sources WHERE entity_id=? AND record_id=?",
+                (planet["id"], source["id"]),
+            )
         before_restore = self.client.get(f"/api/v1/simulation/snapshots/{snapshot_id}/diff")
         self.assertFalse(before_restore.json()["matches_snapshot"])
+        self.assertEqual(len(before_restore.json()["missing_sources"]), 1)
         self.assertIn(extra["id"], before_restore.json()["added_entities"])
 
         restored = self.client.post(
@@ -375,6 +383,12 @@ class WorldEventApiTests(unittest.TestCase):
         after_restore = self.client.get(f"/api/v1/simulation/snapshots/{snapshot_id}/diff")
         self.assertTrue(after_restore.json()["matches_snapshot"], after_restore.text)
         self.assertEqual(main.content_store.get_entity(extra["id"])["lifecycle_status"], "RETIRED")
+        with main.content_store._connect() as conn:
+            restored_source = conn.execute(
+                "SELECT 1 FROM entity_sources WHERE entity_id=? AND record_id=?",
+                (planet["id"], source["id"]),
+            ).fetchone()
+        self.assertIsNotNone(restored_source)
         scene = main.get_test_universe(self.world_id, main.content_store, main.world_event_store)
         self.assertEqual(scene["entity_count"], 18)
 
