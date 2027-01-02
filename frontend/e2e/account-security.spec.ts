@@ -21,16 +21,27 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.getByRole('button', { name: '登录' }).click()
   await expect(page.getByText(/当前账户：e2e\.admin/).first().first()).toBeVisible()
 
-  // 在真实 Chromium 浏览器中验证短时票据、WebSocket 连接和事件状态推送。
+  // 在真实 Chromium 浏览器中验证数据库测试宇宙、短时票据、WebSocket和模拟周期。
   const adminTokenForStream = await page.evaluate(() => sessionStorage.getItem('xuanjie_admin_token'))
   expect(adminTokenForStream).toBeTruthy()
+  const streamWorld = 'XH-TEST-UNIVERSE-E2E-WS'
+  const fixtureCreate = await request.post('/api/v1/world/test-fixtures/' + streamWorld, {
+    headers: { Authorization: 'Bearer ' + adminTokenForStream },
+  })
+  expect(fixtureCreate.status()).toBe(200)
+  expect((await fixtureCreate.json()).entity_count).toBe(18)
+  const fixtureResponse = await request.get('/api/v1/world/test-fixtures/' + streamWorld)
+  expect(fixtureResponse.status()).toBe(200)
+  const fixture = await fixtureResponse.json()
+  const planet = fixture.entities.find((entity: any) => entity.kind === 'PLANET')
+  expect(planet).toBeTruthy()
+  const streamEntity = planet.entityId
+
   const streamTicketResponse = await request.post('/api/auth/ws-ticket', {
     headers: { Authorization: 'Bearer ' + adminTokenForStream },
   })
   expect(streamTicketResponse.status()).toBe(200)
   const streamTicket = (await streamTicketResponse.json()).ticket
-  const streamWorld = 'XH-TEST-UNIVERSE-E2E-WS'
-  const streamEntity = 'XH-TEST-ENTITY-E2E-WS'
   await page.evaluate(async ({ worldId, ticket }) => {
     await new Promise<void>((resolve, reject) => {
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -50,23 +61,33 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
       world_id: streamWorld,
       entity_id: streamEntity,
       event_type: 'STATE_PATCH',
-      payload: { patch: { population: 77 } },
+      payload: { patch: { population: 77, simulation_tick: 1 } },
       idempotency_key: 'e2e-websocket-state-event',
-      expected_state_version: 0,
+      expected_state_version: planet.stateVersion,
+      scheduled_tick: 1,
     },
   })
   expect(streamEvent.status()).toBe(200)
-  const streamEventId = (await streamEvent.json()).event_id
-  const streamExecution = await request.post('/api/v1/simulation/events/' + streamEventId + '/execute', {
+  const streamTick = await request.post('/api/v1/simulation/worlds/' + streamWorld + '/ticks/1/execute', {
     headers: { Authorization: 'Bearer ' + adminTokenForStream },
   })
-  expect(streamExecution.status()).toBe(200)
+  expect(streamTick.status()).toBe(200)
+  expect((await streamTick.json()).event_count).toBe(1)
   await expect.poll(async () => page.evaluate(() => (window as any).__simulationMessages.length)).toBe(1)
   const streamMessage = await page.evaluate(() => (window as any).__simulationMessages[0])
   expect(streamMessage.message_type).toBe('ENTITY_STATE_UPDATED')
   expect(streamMessage.entity_id).toBe(streamEntity)
-  expect(streamMessage.state_version).toBe(1)
+  expect(streamMessage.state_version).toBe(2)
+  const updatedFixture = await (await request.get('/api/v1/world/test-fixtures/' + streamWorld)).json()
+  expect(updatedFixture.entities.find((entity: any) => entity.entityId === streamEntity).state.simulation_tick).toBe(1)
   await page.evaluate(() => (window as any).__simulationSocket.close())
+
+  // 验证实际页面能加载数据库实体，并通过页面按钮推进下一周期。
+  await page.getByRole('button', { name: '宇宙总览' }).click()
+  await page.getByRole('button', { name: '载入数据库测试宇宙' }).click()
+  await expect(page.getByText(/数据库已载入：18 个实体/)).toBeVisible()
+  await page.getByRole('button', { name: '推进模拟周期 1' }).click()
+  await expect(page.getByText(/模拟周期 1 已完成/)).toBeVisible()
 
   const secondLogin = await request.post('/api/auth/login', { data: { username, password: adminPassword } })
   expect(secondLogin.status()).toBe(200)
