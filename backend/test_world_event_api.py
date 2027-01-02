@@ -4,19 +4,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-try:
-    from fastapi.testclient import TestClient
-    import main
-    from account_auth import AccountAuthStore
-    from content_ingest import ContentStore
-    from world_event_engine import WorldEventStore
-    from world_time_control import WorldClockStore
-    CLIENT_AVAILABLE = True
-except Exception:
-    CLIENT_AVAILABLE = False
+from fastapi.testclient import TestClient
+import main
+from account_auth import AccountAuthStore
+from content_ingest import ContentStore
+from world_event_engine import WorldEventStore
+from world_time_control import WorldClockStore
 
-
-@unittest.skipUnless(CLIENT_AVAILABLE, "FastAPI 测试依赖不可用")
 class WorldEventApiTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
