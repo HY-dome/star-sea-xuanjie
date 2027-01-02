@@ -461,7 +461,7 @@ class WorldEventStore:
             prefix = world_id + "::"
             topology_rows = conn.execute(
                 "SELECT id,entity_type,name,description,lifecycle_status,created_at,updated_at "
-                "FROM world_entities WHERE substr(name,1,?)=? ORDER BY id",
+                "FROM world_entities WHERE substr(name,1,?)=? AND lifecycle_status<>'RETIRED' ORDER BY id",
                 (len(prefix), prefix),
             ).fetchall()
             topology_ids = [row["id"] for row in topology_rows]
@@ -546,7 +546,7 @@ class WorldEventStore:
             ).fetchall()
             current_entities = conn.execute(
                 "SELECT id,entity_type,name,description,lifecycle_status FROM world_entities "
-                "WHERE substr(name,1,?)=? ORDER BY id",
+                "WHERE substr(name,1,?)=? AND lifecycle_status<>'RETIRED' ORDER BY id",
                 (len(prefix), prefix),
             ).fetchall()
             current_ids = [row["id"] for row in current_entities]
