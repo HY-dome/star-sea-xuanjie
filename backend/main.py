@@ -864,6 +864,43 @@ def get_simulation_snapshot(snapshot_id: str):
     return snapshot
 
 
+@app.get("/api/v1/simulation/snapshots/{snapshot_id}/diff")
+def get_simulation_snapshot_diff(snapshot_id: str):
+    result = world_event_store.get_snapshot_diff(snapshot_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="模拟快照不存在")
+    return result
+
+
+@app.get("/api/v1/simulation/worlds/{world_id}/timeline")
+def get_simulation_timeline(
+    world_id: str,
+    entity_id: str | None = Query(default=None, max_length=128),
+    limit: int = Query(default=200, ge=1, le=500),
+):
+    try:
+        return {
+            "world_id": world_id,
+            "entity_id": entity_id,
+            "events": world_event_store.list_world_timeline(world_id, entity_id, limit),
+            "read_only": True,
+        }
+    except EventValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/simulation/worlds/{world_id}/entities/{entity_id}/replay")
+def replay_simulation_entity_state(
+    world_id: str,
+    entity_id: str,
+    state_version: int | None = Query(default=None, ge=0),
+):
+    try:
+        return world_event_store.replay_entity_state(world_id, entity_id, state_version)
+    except EventValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @app.post("/api/v1/simulation/snapshots/{snapshot_id}/restore")
 async def restore_simulation_snapshot(snapshot_id: str, request: SnapshotRestoreRequest):
     try:
