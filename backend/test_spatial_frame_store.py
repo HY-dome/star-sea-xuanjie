@@ -122,5 +122,71 @@ class SpatialFrameStoreTests(unittest.TestCase):
         self.assertEqual(len(subtree["items"]), 500)
         self.assertTrue(subtree["has_more"])
 
+
+    def test_decimal_spatial_tile_query_filters_and_groups_children(self):
+        self.store.put_frame(self.world, "root", "universe", {"x": 0, "y": 0, "z": 0})
+        self.store.put_frame(self.world, "near-a", "galaxy", {"x": "1500", "y": "0", "z": "0"}, "m", "root")
+        self.store.put_frame(self.world, "near-b", "galaxy", {"x": "1.5", "y": "0", "z": "0"}, "km", "root")
+        self.store.put_frame(self.world, "far", "galaxy", {"x": "9000000", "y": "0", "z": "0"}, "m", "root")
+        result = self.store.query_child_tiles(
+            self.world, "root",
+            {"min_x": "0", "max_x": "2000", "min_y": "-1", "max_y": "1",
+             "min_z": "-1", "max_z": "1"},
+            tile_size_m="1000", limit=10,
+        )
+        self.assertEqual(result["total_children"], 3)
+        self.assertEqual(result["matched_count"], 2)
+        self.assertTrue(result["scan_complete"])
+        self.assertEqual({item["frame_id"] for item in result["items"]}, {"near-a", "near-b"})
+        self.assertEqual({item["tile_key"] for item in result["items"]}, {"root/1/0/0"})
+        self.assertEqual(result["items"][0]["position_m"]["x"], "1500")
+        page = self.store.query_child_tiles(
+            self.world, "root",
+            {"min_x": "0", "max_x": "2000", "min_y": "-1", "max_y": "1",
+             "min_z": "-1", "max_z": "1"},
+            tile_size_m="1000", limit=1, offset=1,
+        )
+        self.assertEqual(len(page["items"]), 1)
+        self.assertFalse(page["has_more"])
+
+    def test_decimal_spatial_tile_query_rejects_invalid_bounds_and_isolates_worlds(self):
+        self.store.put_frame(self.world, "root", "universe", {"x": 0, "y": 0, "z": 0})
+        self.store.put_frame("XH-TEST-SPATIAL-OTHER", "root", "universe", {"x": 0, "y": 0, "z": 0})
+        with self.assertRaises(SpatialFrameError):
+            self.store.query_child_tiles(
+                self.world, "missing",
+                {"min_x": 0, "max_x": 1, "min_y": 0, "max_y": 1, "min_z": 0, "max_z": 1},
+            )
+        with self.assertRaises(SpatialFrameError):
+            self.store.query_child_tiles(
+                self.world, "root",
+                {"min_x": "2", "max_x": "1", "min_y": 0, "max_y": 1, "min_z": 0, "max_z": 1},
+            )
+        with self.assertRaises(SpatialFrameError):
+            self.store.query_child_tiles(
+                self.world, "root",
+                {"min_x": 0, "max_x": 1, "min_y": 0, "max_y": 1, "min_z": 0, "max_z": 1},
+                tile_size_m="0",
+            )
+        result = self.store.query_child_tiles(
+            self.world, "root",
+            {"min_x": 0, "max_x": 1, "min_y": 0, "max_y": 1, "min_z": 0, "max_z": 1},
+        )
+        self.assertEqual(result["total_children"], 0)
+
+    def test_decimal_spatial_tile_query_bounds_candidate_scan(self):
+        self.store.put_frame(self.world, "root", "universe", {"x": 0, "y": 0, "z": 0})
+        for index in range(4):
+            self.store.put_frame(self.world, f"child-{index}", "galaxy",
+                                 {"x": index, "y": 0, "z": 0}, parent_frame_id="root")
+        result = self.store.query_child_tiles(
+            self.world, "root",
+            {"min_x": 0, "max_x": 10, "min_y": 0, "max_y": 1, "min_z": 0, "max_z": 1},
+            max_candidates=2,
+        )
+        self.assertEqual(result["scanned_children"], 2)
+        self.assertFalse(result["scan_complete"])
+        self.assertTrue(result["has_more"])
+
 if __name__ == "__main__":
     unittest.main()
