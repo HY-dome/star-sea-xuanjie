@@ -69,7 +69,7 @@ export default function SpatialFramePanel({
 
   const loadFrames = async (requestedOffset = 0, append = false) => {
     try {
-      const query = new URLSearchParams({ limit: '100', offset: String(requestedOffset) })
+      const query = new URLSearchParams({ limit: '500', offset: String(requestedOffset) })
       const response = await fetch(
         '/api/v1/spatial/worlds/' + encodeURIComponent(worldId) + '/frames?' + query.toString(),
       )
