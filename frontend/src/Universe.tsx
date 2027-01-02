@@ -59,6 +59,8 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   const camera=new THREE.PerspectiveCamera(55,el.clientWidth/el.clientHeight,.1,1000)
   cameraRef.current=camera
   camera.position.set(0,8,17)
+  cameraTargetRef.current.set(0,0,0)
+  camera.lookAt(cameraTargetRef.current)
   const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5))
   renderer.setSize(el.clientWidth,el.clientHeight)
