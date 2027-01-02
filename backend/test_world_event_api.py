@@ -194,6 +194,71 @@ class WorldEventApiTests(unittest.TestCase):
         response = self.submit(key="protected-field", patch={"entity_id": "OTHER"})
         self.assertEqual(response.status_code, 422, response.text)
 
+    def test_http_resource_events_apply_balanced_deltas(self):
+        grant = self.client.post(
+            "/api/v1/simulation/events",
+            json={
+                "world_id": self.world_id,
+                "entity_id": self.entity_id,
+                "event_type": "RESOURCE_DELTA",
+                "payload": {"resource_key": "spirit_stone", "delta": 50},
+                "idempotency_key": "api-resource-grant",
+                "expected_state_version": 0,
+            },
+        )
+        self.assertEqual(grant.status_code, 200, grant.text)
+        grant_result = self.client.post(
+            f"/api/v1/simulation/events/{grant.json()['event_id']}/execute"
+        )
+        self.assertEqual(grant_result.json()["status"], "SUCCEEDED")
+
+        spend = self.client.post(
+            "/api/v1/simulation/events",
+            json={
+                "world_id": self.world_id,
+                "entity_id": self.entity_id,
+                "event_type": "RESOURCE_DELTA",
+                "payload": {"resource_key": "spirit_stone", "delta": -12},
+                "idempotency_key": "api-resource-spend",
+                "expected_state_version": 1,
+            },
+        )
+        self.assertEqual(spend.status_code, 200, spend.text)
+        spend_result = self.client.post(
+            f"/api/v1/simulation/events/{spend.json()['event_id']}/execute"
+        )
+        self.assertEqual(spend_result.json()["status"], "SUCCEEDED")
+
+        state = self.client.get(
+            f"/api/v1/simulation/entities/{self.entity_id}/state",
+            params={"world_id": self.world_id},
+        ).json()
+        self.assertEqual(state["state"]["resources"]["spirit_stone"], 38)
+        self.assertEqual(state["state_version"], 2)
+
+    def test_http_resource_overdraft_is_rejected(self):
+        response = self.client.post(
+            "/api/v1/simulation/events",
+            json={
+                "world_id": self.world_id,
+                "entity_id": self.entity_id,
+                "event_type": "RESOURCE_DELTA",
+                "payload": {"resource_key": "spirit_stone", "delta": -1},
+                "idempotency_key": "api-resource-overdraft",
+                "expected_state_version": 0,
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        result = self.client.post(
+            f"/api/v1/simulation/events/{response.json()['event_id']}/execute"
+        )
+        self.assertEqual(result.json()["status"], "REJECTED")
+        state = self.client.get(
+            f"/api/v1/simulation/entities/{self.entity_id}/state",
+            params={"world_id": self.world_id},
+        ).json()
+        self.assertFalse(state["exists"])
+
 
 if __name__ == "__main__":
     unittest.main()
