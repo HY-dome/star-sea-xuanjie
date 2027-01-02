@@ -132,6 +132,41 @@ class WorldEventStoreTests(unittest.TestCase):
         with self.assertRaises(EventConflictError):
             self.store.run_tick("XH-TEST-UNIVERSE-001", 4)
 
+    def test_snapshot_restore_creates_new_monotonic_state_version(self):
+        initial = self.submit(key="snapshot-initial", patch={"population": 100}, expected=0)
+        self.store.run_tick("XH-TEST-UNIVERSE-001", 0)
+        snapshot = self.store.create_snapshot("XH-TEST-UNIVERSE-001", 0)
+
+        later = self.submit(key="snapshot-later", patch={"population": 250}, expected=1)
+        self.store.execute_event(later["event_id"])
+        before_restore = self.store.get_entity_state("XH-TEST-UNIVERSE-001", "XH-TEST-PLANET-001")
+        self.assertEqual(before_restore["state"]["population"], 250)
+        self.assertEqual(before_restore["state_version"], 2)
+
+        restored = self.store.restore_snapshot(snapshot["snapshot_id"], "restore-key-001")
+        after_restore = self.store.get_entity_state("XH-TEST-UNIVERSE-001", "XH-TEST-PLANET-001")
+        self.assertEqual(restored["entity_count"], 1)
+        self.assertFalse(restored["replayed"])
+        self.assertEqual(after_restore["state"]["population"], 100)
+        self.assertEqual(after_restore["state_version"], 3)
+        self.assertEqual(len(self.store.list_state_versions("XH-TEST-UNIVERSE-001", "XH-TEST-PLANET-001")), 3)
+
+        replay = self.store.restore_snapshot(snapshot["snapshot_id"], "restore-key-001")
+        self.assertTrue(replay["replayed"])
+        self.assertEqual(self.store.get_entity_state("XH-TEST-UNIVERSE-001", "XH-TEST-PLANET-001")["state_version"], 3)
+
+    def test_snapshot_requires_completed_tick_and_is_immutable(self):
+        with self.assertRaises(EventConflictError):
+            self.store.create_snapshot("XH-TEST-UNIVERSE-001", 0)
+        self.submit(key="snapshot-immutable", patch={"population": 100})
+        self.store.run_tick("XH-TEST-UNIVERSE-001", 0)
+        snapshot = self.store.create_snapshot("XH-TEST-UNIVERSE-001", 0)
+        later = self.submit(key="snapshot-mutate", patch={"population": 200}, expected=1)
+        self.store.execute_event(later["event_id"])
+        with self.assertRaises(EventConflictError):
+            self.store.create_snapshot("XH-TEST-UNIVERSE-001", 0)
+        self.assertIsNotNone(self.store.get_snapshot(snapshot["snapshot_id"]))
+
     def test_resource_delta_adds_and_spends_balance_with_versions(self):
         grant = self.store.submit_event(
             "XH-TEST-UNIVERSE-001", "XH-TEST-PLANET-001", "RESOURCE_DELTA",
