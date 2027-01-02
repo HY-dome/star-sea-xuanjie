@@ -19,6 +19,7 @@ from spatial_hierarchy import (
     SpatialHierarchyError, compose_hierarchical_position, describe_spatial_hierarchy,
 )
 from world_time_control import WorldClockStore, WorldClockError
+from spatial_frame_store import SpatialFrameStore, SpatialFrameError
 
 from content_ingest import ContentStore, inspect_content, load_manifest, validate_manifest
 
@@ -124,6 +125,7 @@ content_store = ContentStore(DB_PATH)
 auth_store = AccountAuthStore(DB_PATH)
 world_event_store = WorldEventStore(DB_PATH)
 world_clock_store = WorldClockStore(DB_PATH)
+spatial_frame_store = SpatialFrameStore(DB_PATH)
 
 
 class SimulationSocketHub:
@@ -244,6 +246,15 @@ class WorldClockConfigureRequest(BaseModel):
 class WorldClockAdvanceRequest(BaseModel):
     seconds_per_tick: float = Field(default=1.0, gt=0, le=86400)
     expected_version: int | None = Field(default=None, ge=1)
+
+
+class SpatialFrameRequest(BaseModel):
+    parent_frame_id: str | None = Field(default=None, max_length=128)
+    level: str = Field(min_length=1, max_length=32)
+    unit: str = Field(default="m", min_length=1, max_length=8)
+    position: dict
+    entity_id: str | None = Field(default=None, max_length=128)
+    source_reference: str = Field(default="", max_length=2048)
 
 
 class WorldEventSubmitRequest(BaseModel):
@@ -1082,4 +1093,30 @@ def get_world_clock_audit(world_id: str, limit: int = Query(default=100, ge=1, l
         return {"world_id": world_id, "items": world_clock_store.list_audit(world_id, limit), "read_only": True}
     except WorldClockError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@app.put("/api/v1/spatial/worlds/{world_id}/frames/{frame_id}")
+def put_spatial_reference_frame(world_id: str, frame_id: str, request: SpatialFrameRequest):
+    try:
+        return spatial_frame_store.put_frame(
+            world_id, frame_id, request.level, request.position, request.unit,
+            request.parent_frame_id, request.entity_id, request.source_reference,
+        )
+    except SpatialFrameError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/spatial/worlds/{world_id}/frames")
+def list_spatial_reference_frames(world_id: str, parent_frame_id: str | None = Query(default=None, max_length=128)):
+    try:
+        return {"world_id": world_id, "items": spatial_frame_store.list_frames(world_id, parent_frame_id)}
+    except SpatialFrameError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/spatial/worlds/{world_id}/frames/{frame_id}/position")
+def get_spatial_reference_frame_position(world_id: str, frame_id: str):
+    try:
+        return spatial_frame_store.compose_position(world_id, frame_id)
+    except SpatialFrameError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
