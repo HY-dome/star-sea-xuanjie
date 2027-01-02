@@ -68,6 +68,26 @@ class SpatialFrameStoreTests(unittest.TestCase):
         self.assertTrue(composed["position_m"]["y"].startswith("2000"))
         self.assertAlmostEqual(float(composed["orientation"]["z"]), half, places=12)
 
+    def test_composes_relative_transform_between_nested_frames(self):
+        half = 0.7071067811865476
+        self.store.put_frame(
+            self.world, "root", "universe", {"x": 0, "y": 0, "z": 0},
+            orientation={"x": 0, "y": 0, "z": half, "w": half},
+        )
+        self.store.put_frame(
+            self.world, "galaxy", "galaxy", {"x": 2, "y": 0, "z": 0},
+            "km", "root",
+        )
+        self.store.put_frame(
+            self.world, "planet", "planetary_body", {"x": 1, "y": 0, "z": 0},
+            "km", "galaxy",
+        )
+        relative = self.store.compose_relative_position(self.world, "planet", "galaxy")
+        self.assertEqual(relative["origin_frame_id"], "galaxy")
+        self.assertEqual(relative["target_frame_id"], "planet")
+        self.assertAlmostEqual(float(relative["position_m"]["x"]), 1000.0, places=8)
+        self.assertAlmostEqual(float(relative["position_m"]["y"]), 0.0, places=8)
+
     def test_rejects_missing_parent_and_invalid_level_order(self):
         with self.assertRaises(SpatialFrameError):
             self.store.put_frame(self.world, "child", "galaxy", {"x": 0, "y": 0, "z": 0}, parent_frame_id="missing")
