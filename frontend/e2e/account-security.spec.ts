@@ -159,6 +159,34 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.getByRole('button', { name: '进入参考系 ' + spatialChild }).click()
   await expect(page.getByText(new RegExp('当前观察参考系 ' + spatialChild))).toBeVisible()
   await expect(page.getByText(/当前已载入 1 个空间节点/)).toBeVisible()
+
+  // 在隔离测试宇宙中建立1000个数据库空间节点，验证分页加载、三维实例化和批量卸载。
+  const spatialToken = await page.evaluate(() => sessionStorage.getItem('xuanjie_admin_token'))
+  expect(spatialToken).toBeTruthy()
+  const spatialWorld = 'XH-TEST-UNIVERSE-001'
+  for (let batch = 0; batch < 1000; batch += 20) {
+    const writes = await Promise.all(Array.from({ length: 20 }, (_, offset) => {
+      const index = batch + offset
+      return request.put(
+        '/api/v1/spatial/worlds/' + spatialWorld + '/frames/XH-TEST-LOAD-' + String(index).padStart(4, '0'),
+        { headers: { Authorization: 'Bearer ' + spatialToken }, data: {
+          parent_frame_id: spatialRoot, level: 'galaxy', unit: 'm',
+          position: { x: String(index * 1000), y: '0', z: '0' },
+          orientation: { x: 0, y: 0, z: 0, w: 1 },
+        } },
+      )
+    }))
+    for (const write of writes) expect(write.status()).toBe(200)
+  }
+  await page.getByRole('button', { name: '进入参考系 ' + spatialRoot }).click()
+  await expect(page.getByText(/命中 1000 个节点/)).toBeVisible()
+  await expect(page.getByText(/当前已载入 500 个空间节点/)).toBeVisible()
+  await page.getByRole('button', { name: '加载本批下一页' }).click()
+  await expect(page.getByText(/当前已载入 1000 个空间节点/)).toBeVisible()
+  await expect(page.getByLabel('三维场景性能监测')).toContainText('/1018')
+  await page.getByRole('button', { name: '卸载已加载空间节点' }).click()
+  await expect(page.getByText('已卸载当前空间瓦片节点；场景对象随之释放。')).toBeVisible()
+
   await page.getByRole('button', { name: '推进周期 1' }).click()
   await expect(page.getByText(/模拟周期 1 已完成/)).toBeVisible()
   await page.getByRole('button', { name: '保存完整快照' }).click()
