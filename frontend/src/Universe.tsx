@@ -3,6 +3,8 @@ import * as THREE from 'three'
 import { bodies, type Body } from './data'
 import { openSimulationStream, type SimulationStreamMessage } from './simulationStream'
 
+type SpatialViewportBounds = { min_x:string; max_x:string; min_y:string; max_y:string; meters_per_scene_unit:string; key:string }
+
 type SpatialSceneFrame = {
  frame_id:string
  level:string
@@ -10,7 +12,7 @@ type SpatialSceneFrame = {
  position_m:{x:string;y:string;z:string}
 }
 
-export default function Universe({mode, running, speed, onSelect, worldId, sceneBodies, spatialFrames, spatialTileSizeM, focusedEntityId, onSimulationUpdate, onStreamConnected}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;sceneBodies?:Body[];spatialFrames?:SpatialSceneFrame[];spatialTileSizeM?:string;focusedEntityId?:string;onSimulationUpdate?:(message:SimulationStreamMessage)=>void;onStreamConnected?:()=>void}) {
+export default function Universe({mode, running, speed, onSelect, worldId, sceneBodies, spatialFrames, spatialTileSizeM, focusedEntityId, onViewportChange, onSimulationUpdate, onStreamConnected}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;sceneBodies?:Body[];spatialFrames?:SpatialSceneFrame[];spatialTileSizeM?:string;focusedEntityId?:string;onViewportChange?:(bounds:SpatialViewportBounds)=>void;onSimulationUpdate?:(message:SimulationStreamMessage)=>void;onStreamConnected?:()=>void}) {
  const host=useRef<HTMLDivElement>(null)
  const cameraRef=useRef<THREE.PerspectiveCamera|null>(null)
  const [sceneStats,setSceneStats]=useState({fps:0,visible:0,total:0,drawCalls:0})
@@ -44,8 +46,8 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   })
  },[spatialFrames,spatialTileSizeM])
  const visibleBodies=useMemo(()=>[...baseBodies,...spatialBodies],[baseBodies,spatialBodies])
- const state=useRef({running,speed,mode,onSelect,onSimulationUpdate,onStreamConnected})
- state.current={running,speed,mode,onSelect,onSimulationUpdate,onStreamConnected}
+ const state=useRef({running,speed,mode,onSelect,onViewportChange,onSimulationUpdate,onStreamConnected})
+ state.current={running,speed,mode,onSelect,onViewportChange,onSimulationUpdate,onStreamConnected}
  useEffect(()=>{
   if(!host.current) return
   const el=host.current
@@ -104,9 +106,32 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   let frame=0, time=0, raf=0, dragging=false, lastX=0,lastY=0
   const down=(e:PointerEvent)=>{dragging=true;lastX=e.clientX;lastY=e.clientY}
   const move=(e:PointerEvent)=>{if(!dragging)return;group.rotation.y+=(e.clientX-lastX)*.005;group.rotation.x+=(e.clientY-lastY)*.005;lastX=e.clientX;lastY=e.clientY}
-  const up=()=>dragging=false
+  let viewportTimer:number|undefined
+  const reportViewport=()=>{
+   camera.updateMatrixWorld();group.updateMatrixWorld(true)
+   const raycaster=new THREE.Raycaster(),points:THREE.Vector3[]=[]
+   for(const [x,y] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
+    raycaster.setFromCamera(new THREE.Vector2(x,y),camera)
+    const origin=group.worldToLocal(raycaster.ray.origin.clone())
+    const end=group.worldToLocal(raycaster.ray.origin.clone().add(raycaster.ray.direction))
+    const direction=end.sub(origin)
+    if(Math.abs(direction.z)<1e-8)continue
+    const distance=-origin.z/direction.z
+    if(distance<0)continue
+    points.push(origin.add(direction.multiplyScalar(distance)))
+   }
+   if(points.length!==4)return
+   const factor=Math.max(1,Number(spatialTileSizeM)||1000000)/10
+   const xs=points.map(point=>point.x*factor),ys=points.map(point=>point.y*factor)
+   const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys)
+   const round=(value:number)=>Math.round(value*100)/100
+   const bounds={min_x:String(Math.floor(minX)),max_x:String(Math.ceil(maxX)),min_y:String(Math.floor(minY)),max_y:String(Math.ceil(maxY)),meters_per_scene_unit:String(factor),key:[round(minX),round(maxX),round(minY),round(maxY)].join(':')}
+   state.current.onViewportChange?.(bounds)
+  }
+  const scheduleViewport=()=>{if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);viewportTimer=window.setTimeout(reportViewport,350)}
+  const up=()=>{dragging=false;scheduleViewport()}
   renderer.domElement.addEventListener('pointerdown',down);window.addEventListener('pointermove',move);window.addEventListener('pointerup',up)
-  const wheel=(e:WheelEvent)=>{camera.position.z=THREE.MathUtils.clamp(camera.position.z+e.deltaY*.012,5,45)}
+  const wheel=(e:WheelEvent)=>{camera.position.z=THREE.MathUtils.clamp(camera.position.z+e.deltaY*.012,5,45);scheduleViewport()}
   renderer.domElement.addEventListener('wheel',wheel,{passive:true})
   const frustum=new THREE.Frustum()
   const projectionView=new THREE.Matrix4()
@@ -131,8 +156,8 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   };animate()
   const resize=()=>{if(!el.isConnected)return;camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight)}
   const observer=new ResizeObserver(resize);observer.observe(el)
-  return ()=>{objectsRef.current=[];cameraRef.current=null;cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose()}})}
- },[visibleBodies])
+  return ()=>{objectsRef.current=[];cameraRef.current=null;if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose()}})}
+ },[visibleBodies,spatialTileSizeM])
  useEffect(()=>{
   if(!focusedEntityId||!cameraRef.current)return
   const target=objectsRef.current.find(object=>object.b.entityId===focusedEntityId)
