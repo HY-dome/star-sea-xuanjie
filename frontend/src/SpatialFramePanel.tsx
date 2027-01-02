@@ -37,7 +37,7 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
   const [busy, setBusy] = useState(false)
   const [tileBounds, setTileBounds] = useState({ min_x: '0', max_x: '20000000', min_y: '-1000000', max_y: '1000000', min_z: '-1000000', max_z: '1000000' })
   const [tileSize, setTileSize] = useState('10000000')
-  const [tileResult, setTileResult] = useState<{ items: Array<SpatialFrame & { tile_key: string; position_m: { x: string; y: string; z: string } }>; matched_count: number; scan_complete: boolean; has_more: boolean; offset: number; limit: number } | null>(null)
+  const [tileResult, setTileResult] = useState<{ items: Array<SpatialFrame & { tile_key: string; position_m: { x: string; y: string; z: string } }>; matched_count: number; scan_complete: boolean; has_more: boolean; offset: number; limit: number; candidate_offset: number; next_candidate_offset: number } | null>(null)
   const tileCache = useRef(new Map<string, { at: number; data: any }>())
   const tileAbort = useRef<AbortController | null>(null)
 
@@ -119,17 +119,23 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
     }
   }
 
-  const loadTiles = async (offset = 0) => {
+  const loadTiles = async (offset = 0, candidateOffset = 0, append = false) => {
     const parentId = subtree?.root_frame_id || parentFrameId || frames.find(frame => frame.level === 'universe')?.frame_id
     if (!parentId) {
       setStatus('请先创建或选择一个父参考系，再查询其局部空间瓦片。')
       return
     }
-    const query = new URLSearchParams({ ...tileBounds, tile_size_m: tileSize, limit: '100', offset: String(offset) })
+    const query = new URLSearchParams({
+      ...tileBounds, tile_size_m: tileSize, limit: '100',
+      offset: String(offset), candidate_offset: String(candidateOffset),
+    })
     const cacheKey = worldId + '|' + parentId + '|' + query.toString()
     const cached = tileCache.current.get(cacheKey)
     if (cached && Date.now() - cached.at < 30000) {
-      setTileResult(cached.data)
+      setTileResult(current => append && current
+        ? { ...cached.data, items: [...current.items, ...cached.data.items],
+            matched_count: current.matched_count + cached.data.matched_count }
+        : cached.data)
       setStatus('已从30秒缓存读取空间瓦片：' + cached.data.items.length + ' 个')
       return
     }
@@ -151,8 +157,11 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
         if (oldest === undefined) break
         tileCache.current.delete(oldest)
       }
-      setTileResult(data)
-      setStatus('空间瓦片已加载：命中 ' + data.matched_count + ' 个子参考系')
+      setTileResult(current => append && current
+        ? { ...data, items: [...current.items, ...data.items],
+            matched_count: current.matched_count + data.matched_count }
+        : data)
+      setStatus('空间瓦片已加载：本批命中 ' + data.matched_count + ' 个子参考系')
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') return
       setStatus(error instanceof Error ? error.message : '空间瓦片加载失败')
@@ -234,7 +243,11 @@ export default function SpatialFramePanel({ worldId }: { worldId: string }) {
           <button className="outline-btn" onClick={() => void inspectFrame(item.frame_id)}>定位坐标</button>
         </div>)}
         {tileResult.has_more && <button className="outline-btn" style={{ marginTop: 6 }}
-          onClick={() => void loadTiles(tileResult.offset + tileResult.limit)}>加载下一页瓦片</button>}
+          onClick={() => tileResult.offset + tileResult.limit < tileResult.matched_count
+            ? void loadTiles(tileResult.offset + tileResult.limit, tileResult.candidate_offset, true)
+            : void loadTiles(0, tileResult.next_candidate_offset, true)}>
+          {tileResult.offset + tileResult.limit < tileResult.matched_count ? '加载本批下一页' : '继续扫描下一批空间瓦片'}
+        </button>}
         {!tileResult.scan_complete && <p>当前扫描达到候选节点上限，结果可能不完整；请缩小区域或按父参考系分区查询。</p>}
       </div>}
     </div>
