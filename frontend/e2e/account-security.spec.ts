@@ -178,6 +178,9 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
     }))
     for (const write of writes) expect(write.status()).toBe(200)
   }
+  await page.getByLabel('瓦片边界 min_x').fill('0')
+  await page.getByLabel('瓦片边界 max_x').fill('2000000')
+  await page.getByLabel('瓦片尺寸').fill('1000000')
   await page.getByRole('button', { name: '进入参考系 ' + spatialRoot, exact: true }).click()
   await expect(page.getByText(/命中 1000 个节点/)).toBeVisible()
   await expect(page.getByText(/当前已载入 500 个空间节点/)).toBeVisible()
