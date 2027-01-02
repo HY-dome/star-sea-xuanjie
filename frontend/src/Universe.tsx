@@ -19,20 +19,27 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   const coordinates=spatialFrames.map(frame=>({
    x:Number(frame.position_m.x),y:Number(frame.position_m.y),z:Number(frame.position_m.z),
   }))
+  const finiteCoordinates=coordinates.filter(position=>
+   Number.isFinite(position.x)&&Number.isFinite(position.y)&&Number.isFinite(position.z))
+  const requestedTileSize=Number(spatialTileSizeM)
   const extent=Math.max(
-   Number(spatialTileSizeM)||0,
-   ...coordinates.flatMap(position=>[Math.abs(position.x),Math.abs(position.y),Math.abs(position.z)]),
+   Number.isFinite(requestedTileSize)?requestedTileSize:0,
+   ...finiteCoordinates.flatMap(position=>[Math.abs(position.x),Math.abs(position.y),Math.abs(position.z)]),
    1,
   )
   const scale=10/extent
   const colors:Record<string,string>={supercluster:'#ffca75',cluster:'#ffad67',group:'#f18b7a',galaxy:'#73c9ff',stellar_cluster:'#b99aff',star_system:'#ffe48a',planetary_body:'#74e5b1',city:'#ff85c8'}
-  return spatialFrames.map((frame,index)=>({
-   entityId:'spatial-frame:'+frame.frame_id,entityType:'SPATIAL_FRAME',
-   name:frame.frame_id,kind:'空间参考系 · '+frame.level,
-   distance:0,size:.14,color:colors[frame.level]??'#9cc8ff',orbit:0,phase:0,
-   position:{x:coordinates[index].x*scale,y:coordinates[index].y*scale,z:coordinates[index].z*scale},
-   description:'父参考系局部坐标（米）：x='+frame.position_m.x+'，y='+frame.position_m.y+'，z='+frame.position_m.z+'。瓦片：'+frame.tile_key+'。当前场景按本次加载区域自动适配显示比例，不能与其他区域直接比较绝对尺度。',
-  }))
+  return spatialFrames.flatMap((frame,index)=>{
+   const position=coordinates[index]
+   if(!Number.isFinite(position.x)||!Number.isFinite(position.y)||!Number.isFinite(position.z))return []
+   return [{
+    entityId:'spatial-frame:'+frame.frame_id,entityType:'SPATIAL_FRAME',
+    name:frame.frame_id,kind:'空间参考系 · '+frame.level,
+    distance:0,size:.14,color:colors[frame.level]??'#9cc8ff',orbit:0,phase:0,
+    position:{x:position.x*scale,y:position.y*scale,z:position.z*scale},
+    description:'父参考系局部坐标（米）：x='+frame.position_m.x+'，y='+frame.position_m.y+'，z='+frame.position_m.z+'。瓦片：'+frame.tile_key+'。当前场景按本次加载区域自动适配显示比例，不能与其他区域直接比较绝对尺度。',
+   }]
+  })
  },[spatialFrames,spatialTileSizeM])
  const visibleBodies=useMemo(()=>[...baseBodies,...spatialBodies],[baseBodies,spatialBodies])
  const state=useRef({running,speed,mode,onSelect,onSimulationUpdate,onStreamConnected})
