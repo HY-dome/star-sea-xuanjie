@@ -607,6 +607,21 @@ class WorldEventApiTests(unittest.TestCase):
                   "position": {"x": "2", "y": "0", "z": "0"}},
         )
         self.assertEqual(child.status_code, 200, child.text)
+        subtree = self.client.get(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames/universe/subtree?max_depth=1&limit=1"
+        )
+        self.assertEqual(subtree.status_code, 200, subtree.text)
+        self.assertEqual(subtree.json()["total"], 2)
+        self.assertTrue(subtree.json()["has_more"])
+        subtree_next = self.client.get(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames/universe/subtree?max_depth=1&limit=1&offset=1"
+        )
+        self.assertEqual(subtree_next.status_code, 200, subtree_next.text)
+        self.assertEqual(len(subtree_next.json()["items"]), 1)
+        missing_subtree = self.client.get(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames/missing/subtree"
+        )
+        self.assertEqual(missing_subtree.status_code, 404)
         listed = self.client.get(f"/api/v1/spatial/worlds/{self.world_id}/frames")
         self.assertEqual(listed.status_code, 200, listed.text)
         self.assertEqual(len(listed.json()["items"]), 2)
