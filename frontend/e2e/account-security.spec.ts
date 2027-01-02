@@ -1,8 +1,16 @@
 import { test, expect } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
+import { transformSpatialPoint } from '../src/spatialCamera'
 
 test('独立账户登录、会话撤销、成员密码重置与自助改密', async ({ page, request }) => {
   test.setTimeout(90000)
+  const cameraPoint = transformSpatialPoint(
+    { x: 3, y: 0, z: 0 }, 1000, 100,
+    { position_m: { x: '1000', y: '0', z: '0' }, orientation: { x: 0, y: 0, z: 0, w: 1 } },
+  )
+  expect(cameraPoint.x).toBeCloseTo(20, 10)
+  expect(cameraPoint.y).toBeCloseTo(0, 10)
+  expect(cameraPoint.z).toBeCloseTo(0, 10)
   const adminPassword = 'Admin-' + randomBytes(24).toString('hex')
   const editorPassword = 'Editor-' + randomBytes(24).toString('hex')
   const resetPassword = 'Reset-' + randomBytes(24).toString('hex')
@@ -173,6 +181,12 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.getByRole('button', { name: '进入参考系 ' + spatialChild, exact: true }).click()
   await expect(page.getByText(new RegExp('当前观察参考系 ' + spatialChild))).toBeVisible()
   await expect(page.getByText(/当前已载入 1 个空间节点/)).toBeVisible()
+  await expect(page.locator('.universe')).toHaveAttribute('data-camera-transform-status', 'transformed')
+  await expect(page.locator('.universe')).toHaveAttribute('data-camera-reference-frame', spatialChild)
+  await page.getByRole('button', { name: '进入参考系 ' + spatialRoot, exact: true }).click()
+  await expect(page.getByText(new RegExp('当前观察参考系 ' + spatialRoot))).toBeVisible()
+  await expect(page.locator('.universe')).toHaveAttribute('data-camera-transform-status', 'transformed')
+  await expect(page.locator('.universe')).toHaveAttribute('data-camera-reference-frame', spatialRoot)
 
   // 在隔离测试宇宙中建立1000个数据库空间节点，验证分页加载、三维实例化和批量卸载。
   const spatialToken = await page.evaluate(() => sessionStorage.getItem('xuanjie_admin_token'))
