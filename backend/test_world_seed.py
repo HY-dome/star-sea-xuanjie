@@ -169,6 +169,7 @@ def get_test_universe(
             "phase": (int(state.get("fixture_key", "0")[:6], 16) % 628) / 100.0,
             "position": state.get("position", {"x": 0, "y": 0, "z": 0}),
             "description": state.get("description", entity["description"]),
+            "state": state,
             "stateVersion": state_result["state_version"],
         })
     order = {"GALAXY": 0, "STAR": 1, "PLANET": 2, "CITY": 3, "SECT": 4, "RACE": 5, "CHARACTER": 6}
