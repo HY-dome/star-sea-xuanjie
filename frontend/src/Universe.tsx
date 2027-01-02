@@ -110,11 +110,11 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
    const origin=group.worldToLocal(camera.position.clone())
    const worldForward=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion)
    const localForward=group.worldToLocal(camera.position.clone().add(worldForward)).sub(origin).normalize()
-   if(Math.abs(localForward.z)<1e-8)return
    const depth=-origin.z/localForward.z
-   if(!Number.isFinite(depth)||depth<=0)return
-   const center=origin.add(localForward.multiplyScalar(depth))
-   const halfHeight=depth*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))
+   const intersects=Number.isFinite(depth)&&depth>0&&Math.abs(localForward.z)>=1e-8
+   const safeDepth=intersects?depth:Math.max(1,Math.abs(origin.z))
+   const center=intersects?origin.add(localForward.multiplyScalar(safeDepth)):new THREE.Vector3(origin.x,origin.y,0)
+   const halfHeight=safeDepth*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))
    const halfWidth=halfHeight*camera.aspect
    const factor=spatialMetersPerSceneUnit
    const minX=(center.x-halfWidth)*factor,maxX=(center.x+halfWidth)*factor
@@ -127,7 +127,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   const up=()=>{dragging=false;scheduleViewport()}
   renderer.domElement.addEventListener('pointerdown',down);window.addEventListener('pointermove',move);window.addEventListener('pointerup',up)
   const wheel=(e:WheelEvent)=>{camera.position.z=THREE.MathUtils.clamp(camera.position.z+e.deltaY*.012,5,45);scheduleViewport()}
-  renderer.domElement.addEventListener('wheel',wheel,{passive:true})
+  el.addEventListener('wheel',wheel,{passive:true})
   const frustum=new THREE.Frustum()
   const projectionView=new THREE.Matrix4()
   let statsStarted=performance.now(),statsFrames=0
@@ -151,7 +151,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   };animate()
   const resize=()=>{if(!el.isConnected)return;camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight)}
   const observer=new ResizeObserver(resize);observer.observe(el)
-  return ()=>{objectsRef.current=[];cameraRef.current=null;if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose()}})}
+  return ()=>{objectsRef.current=[];cameraRef.current=null;if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);el.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose()}})}
  },[visibleBodies,spatialTileSizeM,spatialMetersPerSceneUnit])
  useEffect(()=>{
   if(!focusedEntityId||!cameraRef.current)return
