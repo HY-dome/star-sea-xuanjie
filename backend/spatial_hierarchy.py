@@ -147,7 +147,7 @@ def describe_spatial_hierarchy() -> dict[str, Any]:
         "model_version": "hierarchical-local-v2",
         "levels": list(LEVELS),
         "supported_units": list(UNIT_TO_METERS),
-        "composition": "父位置加父姿态旋转后的子局部位置；姿态使用四元数相乘",
+        "composition": "四元数姿态：父位置加父姿态旋转后的子局部位置；姿态使用四元数相乘",
         "numeric_representation": "位置使用十进制字符串，姿态使用归一化四元数",
         "limitations": [
             "当前不包含天体力学积分或相对论修正",
