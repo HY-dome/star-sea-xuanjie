@@ -33,7 +33,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
    const position=coordinates[index]
    if(!Number.isFinite(position.x)||!Number.isFinite(position.y)||!Number.isFinite(position.z))return []
    return [{
-    entityId:'spatial-frame:'+frame.frame_id,entityType:'SPATIAL_FRAME',
+    entityId:'spatial-frame:'+frame.frame_id,parentId:null,entityType:'SPATIAL_FRAME',
     name:frame.frame_id,kind:'空间参考系 · '+frame.level,
     distance:0,size:.14,color:colors[frame.level]??'#9cc8ff',orbit:0,phase:0,
     position:{x:position.x*scale,y:position.y*scale,z:position.z*scale},
