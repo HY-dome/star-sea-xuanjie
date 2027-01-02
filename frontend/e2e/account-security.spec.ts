@@ -141,7 +141,7 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await expect(page.getByText(new RegExp('已定位 ' + spatialChild))).toBeVisible()
   await expect(page.getByLabel('三维场景性能监测')).toBeVisible()
   const viewportLoadCounter = page.getByLabel('相机视野加载计数')
-  const viewportLoadsBefore = Number((await viewportLoadCounter.textContent())?.match(/\\d+/)?.[0] ?? 0)
+  const viewportLoadsBefore = Number((await viewportLoadCounter.textContent())?.match(/\d+/)?.[0] ?? 0)
   await page.getByRole('button', { name: '开启相机视野自动加载' }).click()
   const viewportTileRequest = page.waitForRequest(request => {
     const url = new URL(request.url())
@@ -159,7 +159,7 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.mouse.up()
   const viewportRequest = new URL((await viewportTileRequest).url())
   expect(Number(viewportRequest.searchParams.get('min_z'))).toBeLessThan(Number(viewportRequest.searchParams.get('max_z')))
-  await expect.poll(async () => Number((await viewportLoadCounter.textContent())?.match(/\\d+/)?.[0] ?? 0)).toBeGreaterThan(viewportLoadsBefore)
+  await expect.poll(async () => Number((await viewportLoadCounter.textContent())?.match(/\d+/)?.[0] ?? 0)).toBeGreaterThan(viewportLoadsBefore)
   await expect(page.getByText(/空间瓦片已加载：本批命中/)).toBeVisible()
   await page.getByRole('button', { name: '关闭相机视野自动加载' }).click()
   await page.getByRole('button', { name: '卸载已加载空间节点' }).click()
