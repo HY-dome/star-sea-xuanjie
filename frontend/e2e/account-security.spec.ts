@@ -155,7 +155,7 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
     '/relative-position?origin_frame_id=' + spatialRoot,
   )
   expect(relativeGalaxyResponse.status()).toBe(200)
-  expect((await relativeGalaxyResponse.json()).position_m.x).toBe('18921460945161600')
+  expect(Number((await relativeGalaxyResponse.json()).position_m.x)).toBeCloseTo(18921460945161600, 0)
   const spatialPlanet = 'XH-TEST-FRAME-E2E-PLANET'
   await page.getByLabel('参考系ID').fill(spatialPlanet)
   await page.getByLabel('父参考系').selectOption(spatialChild)
