@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { bodies, type Body } from './data'
 import { openSimulationStream, type SimulationStreamMessage } from './simulationStream'
@@ -10,8 +10,10 @@ type SpatialSceneFrame = {
  position_m:{x:string;y:string;z:string}
 }
 
-export default function Universe({mode, running, speed, onSelect, worldId, sceneBodies, spatialFrames, spatialTileSizeM, onSimulationUpdate, onStreamConnected}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;sceneBodies?:Body[];spatialFrames?:SpatialSceneFrame[];spatialTileSizeM?:string;onSimulationUpdate?:(message:SimulationStreamMessage)=>void;onStreamConnected?:()=>void}) {
+export default function Universe({mode, running, speed, onSelect, worldId, sceneBodies, spatialFrames, spatialTileSizeM, focusedEntityId, onSimulationUpdate, onStreamConnected}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;sceneBodies?:Body[];spatialFrames?:SpatialSceneFrame[];spatialTileSizeM?:string;focusedEntityId?:string;onSimulationUpdate?:(message:SimulationStreamMessage)=>void;onStreamConnected?:()=>void}) {
  const host=useRef<HTMLDivElement>(null)
+ const cameraRef=useRef<THREE.PerspectiveCamera|null>(null)
+ const [sceneStats,setSceneStats]=useState({fps:0,visible:0,total:0,drawCalls:0})
  const objectsRef=useRef<{mesh:THREE.Mesh;meshes:THREE.Mesh[];lod:THREE.LOD;pivot:THREE.Group;b:Body}[]>([])
  const baseBodies=sceneBodies?.length?sceneBodies:bodies
  const spatialBodies=useMemo(()=>{
@@ -51,6 +53,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   scene.background=new THREE.Color('#050914')
   scene.fog=new THREE.FogExp2('#050914',.012)
   const camera=new THREE.PerspectiveCamera(55,el.clientWidth/el.clientHeight,.1,1000)
+  cameraRef.current=camera
   camera.position.set(0,8,17)
   const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5))
@@ -107,24 +110,41 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   renderer.domElement.addEventListener('wheel',wheel,{passive:true})
   const frustum=new THREE.Frustum()
   const projectionView=new THREE.Matrix4()
-  const animate=()=>{raf=requestAnimationFrame(animate);if(state.current.running)time+=.002*state.current.speed
+  let statsStarted=performance.now(),statsFrames=0
+  const animate=()=>{raf=requestAnimationFrame(animate);statsFrames++;if(state.current.running)time+=.002*state.current.speed
    objects.forEach(o=>{if(o.b.orbit>0)o.pivot.rotation.y=time*o.b.orbit+o.b.phase})
    camera.updateMatrixWorld()
    group.updateMatrixWorld(true)
    projectionView.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
    frustum.setFromProjectionMatrix(projectionView)
+   let visibleCount=0
    objects.forEach(o=>{
     o.lod.update(camera)
     // 只隐藏当前天体LOD，不隐藏父级pivot，避免误隐藏仍在视野内的子天体。
     o.lod.visible=frustum.intersectsObject(o.mesh)
+    if(o.lod.visible)visibleCount++
    })
+   const statsNow=performance.now()
+   if(statsNow-statsStarted>=500){setSceneStats({fps:Math.round(statsFrames*1000/(statsNow-statsStarted)),visible:visibleCount,total:objects.length,drawCalls:renderer.info.render.calls});statsFrames=0;statsStarted=statsNow}
    stars.rotation.y+=.00008
    renderer.render(scene,camera);frame++
   };animate()
   const resize=()=>{if(!el.isConnected)return;camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight)}
   const observer=new ResizeObserver(resize);observer.observe(el)
-  return ()=>{objectsRef.current=[];cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose()}})}
+  return ()=>{objectsRef.current=[];cameraRef.current=null;cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose()}})}
  },[visibleBodies])
+ useEffect(()=>{
+  if(!focusedEntityId||!cameraRef.current)return
+  const target=objectsRef.current.find(object=>object.b.entityId===focusedEntityId)
+  if(!target)return
+  const point=new THREE.Vector3()
+  target.pivot.getWorldPosition(point)
+  const camera=cameraRef.current
+  const distance=Math.max(5,target.b.size*8+4)
+  camera.position.copy(point).add(new THREE.Vector3(distance*.45,distance*.28,distance))
+  camera.lookAt(point)
+  camera.updateProjectionMatrix()
+ },[focusedEntityId,visibleBodies])
  useEffect(()=>{
   if(!worldId)return
   let active=true, disconnect:(()=>void)|undefined
@@ -154,5 +174,5 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   }))
   return ()=>{active=false;disconnect?.()}
  },[worldId])
- return <div className="universe" ref={host}><div className="scene-hint">按住拖动可旋转 · 滚动滚轮可缩放 · 点击天体或空间参考系查看信息{spatialFrames?.length?' · 当前已载入 '+spatialFrames.length+' 个空间节点':''}</div><div className="scene-mode">{mode==='real'?'真实宇宙模式':mode==='fantasy'?'玄界模式':'双体系融合模式'}</div></div>
+ return <div className="universe" ref={host}><div className="scene-hint">按住拖动可旋转 · 滚动滚轮可缩放 · 点击天体或空间参考系查看信息{spatialFrames?.length?' · 当前已载入 '+spatialFrames.length+' 个空间节点':''}</div><div className="scene-mode">{mode==='real'?'真实宇宙模式':mode==='fantasy'?'玄界模式':'双体系融合模式'}</div><div className="scene-stats" aria-label="三维场景性能监测">FPS {sceneStats.fps} · 可见 {sceneStats.visible}/{sceneStats.total} · Draw {sceneStats.drawCalls}</div></div>
 }
