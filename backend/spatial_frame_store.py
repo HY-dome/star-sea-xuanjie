@@ -51,6 +51,9 @@ class SpatialFrameStore:
                 CREATE INDEX IF NOT EXISTS idx_spatial_frames_entity
                     ON spatial_reference_frames(world_id, entity_id);
             """)
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(spatial_reference_frames)")}
+            if "orientation_json" not in columns:
+                conn.execute("""ALTER TABLE spatial_reference_frames ADD COLUMN orientation_json TEXT NOT NULL DEFAULT '{"x":0,"y":0,"z":0,"w":1}'""")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
