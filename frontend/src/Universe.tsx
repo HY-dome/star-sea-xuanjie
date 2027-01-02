@@ -107,21 +107,18 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   let viewportTimer:number|undefined
   const reportViewport=()=>{
    camera.updateMatrixWorld();group.updateMatrixWorld(true)
-   const raycaster=new THREE.Raycaster(),points:THREE.Vector3[]=[]
-   for(const [x,y] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
-    raycaster.setFromCamera(new THREE.Vector2(x,y),camera)
-    const origin=group.worldToLocal(raycaster.ray.origin.clone())
-    const end=group.worldToLocal(raycaster.ray.origin.clone().add(raycaster.ray.direction))
-    const direction=end.sub(origin)
-    if(Math.abs(direction.z)<1e-8)continue
-    const distance=-origin.z/direction.z
-    if(distance<0)continue
-    points.push(origin.add(direction.multiplyScalar(distance)))
-   }
-   if(points.length!==4)return
+   const origin=group.worldToLocal(camera.position.clone())
+   const worldForward=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion)
+   const localForward=group.worldToLocal(camera.position.clone().add(worldForward)).sub(origin).normalize()
+   if(Math.abs(localForward.z)<1e-8)return
+   const depth=-origin.z/localForward.z
+   if(!Number.isFinite(depth)||depth<=0)return
+   const center=origin.add(localForward.multiplyScalar(depth))
+   const halfHeight=depth*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))
+   const halfWidth=halfHeight*camera.aspect
    const factor=spatialMetersPerSceneUnit
-   const xs=points.map(point=>point.x*factor),ys=points.map(point=>point.y*factor)
-   const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys)
+   const minX=(center.x-halfWidth)*factor,maxX=(center.x+halfWidth)*factor
+   const minY=(center.y-halfHeight)*factor,maxY=(center.y+halfHeight)*factor
    const round=(value:number)=>Math.round(value*100)/100
    const bounds={min_x:String(Math.floor(minX)),max_x:String(Math.ceil(maxX)),min_y:String(Math.floor(minY)),max_y:String(Math.ceil(maxY)),meters_per_scene_unit:String(factor),key:[round(minX),round(maxX),round(minY),round(maxY)].join(':')}
    state.current.onViewportChange?.(bounds)
