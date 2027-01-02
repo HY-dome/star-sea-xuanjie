@@ -107,7 +107,7 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.getByRole('button', { name: '读取子树 ' + spatialRoot }).click()
   const subtreePanel = page.getByLabel('空间子树视图')
   await expect(subtreePanel.getByText(new RegExp(spatialChild))).toBeVisible()
-  await page.getByLabel('瓦片边界 max_x').fill('20000000000000000')
+  await page.getByLabel('瓦片边界 max_x').fill('40000000000000000')
   await page.getByLabel('瓦片尺寸').fill('10000000000000000')
   await page.getByRole('button', { name: '加载空间瓦片' }).click()
   const tilePanel = page.getByLabel('空间瓦片结果')
