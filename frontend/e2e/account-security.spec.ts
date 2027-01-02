@@ -113,6 +113,7 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   const tilePanel = page.getByLabel('空间瓦片结果')
   await expect(tilePanel.getByText(new RegExp(spatialChild))).toBeVisible()
   await expect(tilePanel.getByText(/tile-root|XH-TEST-FRAME-E2E-ROOT/)).toBeVisible()
+  await expect(page.getByText(/当前已载入 1 个空间节点/)).toBeVisible()
   const spatialChild2 = 'XH-TEST-FRAME-E2E-GALAXY-2'
   await page.getByLabel('参考系ID').fill(spatialChild2)
   await page.getByLabel('父参考系').selectOption(spatialRoot)
@@ -123,6 +124,7 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await expect(page.getByText(new RegExp('参考系已保存：' + spatialChild2))).toBeVisible()
   await page.getByRole('button', { name: '加载空间瓦片' }).click()
   await expect(tilePanel.getByText(new RegExp(spatialChild2))).toBeVisible()
+  await expect(page.getByText(/当前已载入 2 个空间节点/)).toBeVisible()
   await page.getByRole('button', { name: spatialChild + ' · 星系' }).click()
   await expect(page.getByText(/"precision": "decimal-string"/)).toBeVisible()
   const spatialPosition = await page.locator('pre').filter({ hasText: 'position_m' }).textContent()
