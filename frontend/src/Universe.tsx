@@ -1,12 +1,40 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { bodies, type Body } from './data'
 import { openSimulationStream, type SimulationStreamMessage } from './simulationStream'
 
-export default function Universe({mode, running, speed, onSelect, worldId, sceneBodies, onSimulationUpdate, onStreamConnected}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;sceneBodies?:Body[];onSimulationUpdate?:(message:SimulationStreamMessage)=>void;onStreamConnected?:()=>void}) {
+type SpatialSceneFrame = {
+ frame_id:string
+ level:string
+ tile_key:string
+ position_m:{x:string;y:string;z:string}
+}
+
+export default function Universe({mode, running, speed, onSelect, worldId, sceneBodies, spatialFrames, spatialTileSizeM, onSimulationUpdate, onStreamConnected}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;sceneBodies?:Body[];spatialFrames?:SpatialSceneFrame[];spatialTileSizeM?:string;onSimulationUpdate?:(message:SimulationStreamMessage)=>void;onStreamConnected?:()=>void}) {
  const host=useRef<HTMLDivElement>(null)
  const objectsRef=useRef<{mesh:THREE.Mesh;meshes:THREE.Mesh[];lod:THREE.LOD;pivot:THREE.Group;b:Body}[]>([])
- const visibleBodies=sceneBodies?.length?sceneBodies:bodies
+ const baseBodies=sceneBodies?.length?sceneBodies:bodies
+ const spatialBodies=useMemo(()=>{
+  if(!spatialFrames?.length)return [] as Body[]
+  const coordinates=spatialFrames.map(frame=>({
+   x:Number(frame.position_m.x),y:Number(frame.position_m.y),z:Number(frame.position_m.z),
+  }))
+  const extent=Math.max(
+   Number(spatialTileSizeM)||0,
+   ...coordinates.flatMap(position=>[Math.abs(position.x),Math.abs(position.y),Math.abs(position.z)]),
+   1,
+  )
+  const scale=10/extent
+  const colors:Record<string,string>={supercluster:'#ffca75',cluster:'#ffad67',group:'#f18b7a',galaxy:'#73c9ff',stellar_cluster:'#b99aff',star_system:'#ffe48a',planetary_body:'#74e5b1',city:'#ff85c8'}
+  return spatialFrames.map((frame,index)=>({
+   entityId:'spatial-frame:'+frame.frame_id,entityType:'SPATIAL_FRAME',
+   name:frame.frame_id,kind:'空间参考系 · '+frame.level,
+   distance:0,size:.14,color:colors[frame.level]??'#9cc8ff',orbit:0,phase:0,
+   position:{x:coordinates[index].x*scale,y:coordinates[index].y*scale,z:coordinates[index].z*scale},
+   description:'父参考系局部坐标（米）：x='+frame.position_m.x+'，y='+frame.position_m.y+'，z='+frame.position_m.z+'。瓦片：'+frame.tile_key+'。当前场景按本次加载区域自动适配显示比例，不能与其他区域直接比较绝对尺度。',
+  }))
+ },[spatialFrames,spatialTileSizeM])
+ const visibleBodies=useMemo(()=>[...baseBodies,...spatialBodies],[baseBodies,spatialBodies])
  const state=useRef({running,speed,mode,onSelect,onSimulationUpdate,onStreamConnected})
  state.current={running,speed,mode,onSelect,onSimulationUpdate,onStreamConnected}
  useEffect(()=>{
@@ -119,5 +147,5 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   }))
   return ()=>{active=false;disconnect?.()}
  },[worldId])
- return <div className="universe" ref={host}><div className="scene-hint">按住拖动可旋转 · 滚动滚轮可缩放 · 点击天体查看信息</div><div className="scene-mode">{mode==='real'?'真实宇宙模式':mode==='fantasy'?'玄界模式':'双体系融合模式'}</div></div>
+ return <div className="universe" ref={host}><div className="scene-hint">按住拖动可旋转 · 滚动滚轮可缩放 · 点击天体或空间参考系查看信息{spatialFrames?.length?' · 当前已载入 '+spatialFrames.length+' 个空间节点':''}</div><div className="scene-mode">{mode==='real'?'真实宇宙模式':mode==='fantasy'?'玄界模式':'双体系融合模式'}</div></div>
 }
