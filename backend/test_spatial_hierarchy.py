@@ -66,6 +66,18 @@ class SpatialHierarchyTests(unittest.TestCase):
         self.assertAlmostEqual(float(relative["position_m"]["y"]), 0.0, places=8)
         self.assertAlmostEqual(float(relative["orientation"]["w"]), 1.0, places=12)
 
+    def test_rejects_relative_transform_between_unrelated_root_frames(self):
+        origin = compose_hierarchical_position([
+            {"id": "universe-a", "level": "universe", "parent_id": None,
+             "position": {"x": 0, "y": 0, "z": 0}},
+        ])
+        target = compose_hierarchical_position([
+            {"id": "universe-b", "level": "universe", "parent_id": None,
+             "position": {"x": 100, "y": 0, "z": 0}},
+        ])
+        with self.assertRaises(SpatialHierarchyError):
+            relative_hierarchical_transform(target, origin)
+
     def test_rejects_non_unit_quaternion(self):
         base = {"id": "root", "level": "universe", "parent_id": None,
                 "position": {"x": 0, "y": 0, "z": 0}, "orientation": {"x": 0, "y": 0, "z": 0, "w": 2}}
