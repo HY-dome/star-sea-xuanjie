@@ -177,7 +177,7 @@ class SimulationConfig(BaseModel):
 class WorldEventSubmitRequest(BaseModel):
     world_id: str = Field(min_length=1, max_length=128)
     entity_id: str = Field(min_length=1, max_length=128)
-    event_type: str = Field(default="STATE_PATCH", pattern="^STATE_PATCH$")
+    event_type: str = Field(default="STATE_PATCH", pattern="^(STATE_PATCH|RESOURCE_DELTA)$")
     payload: dict
     idempotency_key: str = Field(min_length=1, max_length=200)
     expected_state_version: int | None = Field(default=None, ge=0)
