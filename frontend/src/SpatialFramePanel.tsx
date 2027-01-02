@@ -22,7 +22,7 @@ const levels = [
   ['city', '城市/局部区域'],
 ] as const
 
-type CameraViewportBounds = { min_x:string; max_x:string; min_y:string; max_y:string; key:string }
+type CameraViewportBounds = { min_x:string; max_x:string; min_y:string; max_y:string; min_z:string; max_z:string; key:string }
 
 type SpatialTileFrame = SpatialFrame & {
   tile_key: string
@@ -162,13 +162,14 @@ export default function SpatialFramePanel({
     const spanY=viewport?Math.max(1,Number(viewport.max_y)-Number(viewport.min_y)):0
     const padX=viewport?Math.ceil(spanX*.05):0
     const padY=viewport?Math.ceil(spanY*.05):0
-    const halfDepth=Math.max(1,Math.ceil(Number(tileSize)/2))
+    const padZ=viewport?Math.ceil(Math.max(1,Number(viewport.max_z)-Number(viewport.min_z))*.05):0
     const activeBounds=viewport?{
       min_x:String(Math.floor(Number(viewport.min_x))-padX),
       max_x:String(Math.ceil(Number(viewport.max_x))+padX),
       min_y:String(Math.floor(Number(viewport.min_y))-padY),
       max_y:String(Math.ceil(Number(viewport.max_y))+padY),
-      min_z:String(-halfDepth),max_z:String(halfDepth),
+      min_z:String(Math.floor(Number(viewport.min_z))-padZ),
+      max_z:String(Math.ceil(Number(viewport.max_z))+padZ),
     }:tileBounds
     const query = new URLSearchParams({
       ...activeBounds, tile_size_m: tileSize, limit: '500',
