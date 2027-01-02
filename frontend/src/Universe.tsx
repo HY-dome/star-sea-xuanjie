@@ -76,6 +76,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   const sunMesh=new THREE.Mesh(new THREE.SphereGeometry(.8,32,32),new THREE.MeshBasicMaterial({color:0xffd58a}))
   group.add(sunMesh)
   const sceneGroups=new Map<string,THREE.Group>()
+  const sharedGeometries=new Map<number,THREE.SphereGeometry>()
   const objects=visibleBodies.map((b)=>{
    const pivot=new THREE.Group()
    if(b.orientation)pivot.quaternion.set(b.orientation.x,b.orientation.y,b.orientation.z,b.orientation.w).normalize()
@@ -85,11 +86,15 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
    const lod=new THREE.LOD()
    const meshes=[32,16,8].map((segments,index)=>{
     const material=new THREE.MeshStandardMaterial({color:b.color,roughness:.8,emissive:b.color,emissiveIntensity:.12})
-    const detail=new THREE.Mesh(new THREE.SphereGeometry(radius,segments,Math.max(6,Math.floor(segments*.75))),material)
+    let geometry=sharedGeometries.get(segments)
+    if(!geometry){geometry=new THREE.SphereGeometry(1,segments,Math.max(6,Math.floor(segments*.75)));sharedGeometries.set(segments,geometry)}
+    const detail=new THREE.Mesh(geometry,material)
+    detail.scale.setScalar(radius)
     if(b.distance>0)detail.position.x=b.distance
     else if(b.position)detail.position.set(b.position.x,b.position.y,b.position.z)
     detail.userData.body=b
-    lod.addLevel(detail,index===0?0:index===1?12:28)
+    const detailDistance=Math.max(.5,radius/.14)
+    lod.addLevel(detail,index===0?0:index===1?12*detailDistance:28*detailDistance)
     return detail
    })
    const mesh=meshes[0]
@@ -165,7 +170,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   };animate()
   const resize=()=>{if(!el.isConnected)return;camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight)}
   const observer=new ResizeObserver(resize);observer.observe(el)
-  return ()=>{objectsRef.current=[];cameraRef.current=null;if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);el.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){o.geometry.dispose();const m=o.material;if(Array.isArray(m))m.forEach(x=>x.dispose());else m.dispose()}})}
+  return ()=>{objectsRef.current=[];cameraRef.current=null;cameraTransitionRef.current=null;if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);el.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);const geometries=new Set<THREE.BufferGeometry>();const materials=new Set<THREE.Material>();scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){if(!geometries.has(o.geometry)){geometries.add(o.geometry);o.geometry.dispose()}const m=o.material;for(const material of (Array.isArray(m)?m:[m]))if(!materials.has(material)){materials.add(material);material.dispose()}}})}
  },[visibleBodies,spatialTileSizeM,spatialMetersPerSceneUnit])
  useEffect(()=>{
   if(!focusedEntityId||!cameraRef.current)return
@@ -221,5 +226,5 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   }))
   return ()=>{active=false;disconnect?.()}
  },[worldId])
- return <div className="universe" ref={host}><div className="scene-hint">按住拖动可旋转 · 滚动滚轮可缩放 · 点击天体或空间参考系查看信息{spatialFrames?.length?' · 当前已载入 '+spatialFrames.length+' 个空间节点':''}{focusedEntityId?' · 已定位 '+focusedEntityId.replace('spatial-frame:',''):''}</div><div className="scene-mode">{mode==='real'?'真实宇宙模式':mode==='fantasy'?'玄界模式':'双体系融合模式'}</div><div className="scene-stats" aria-label="三维场景性能监测" style={{position:'absolute',right:12,bottom:12,zIndex:4,padding:'6px 10px',borderRadius:8,background:'rgba(5,9,20,.78)',color:'#b9d8f5',fontSize:11,pointerEvents:'none'}}>FPS {sceneStats.fps} · 可见 {sceneStats.visible}/{sceneStats.total} · Draw {sceneStats.drawCalls}</div></div>
+ return <div className="universe" ref={host}><div className="scene-hint">按住拖动可旋转 · 滚动滚轮可缩放 · 点击天体或空间参考系查看信息{spatialFrames?.length?' · 当前已载入 '+spatialFrames.length+' 个空间节点':''}{activeSpatialFrameId?' · 当前观察参考系 '+activeSpatialFrameId:''}{focusedEntityId?' · 已定位 '+focusedEntityId.replace('spatial-frame:',''):''}</div><div className="scene-mode">{mode==='real'?'真实宇宙模式':mode==='fantasy'?'玄界模式':'双体系融合模式'}</div><div className="scene-stats" aria-label="三维场景性能监测" style={{position:'absolute',right:12,bottom:12,zIndex:4,padding:'6px 10px',borderRadius:8,background:'rgba(5,9,20,.78)',color:'#b9d8f5',fontSize:11,pointerEvents:'none'}}>FPS {sceneStats.fps} · 可见 {sceneStats.visible}/{sceneStats.total} · Draw {sceneStats.drawCalls}</div></div>
 }
