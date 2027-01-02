@@ -215,6 +215,55 @@ class SpatialFrameStore:
             "has_more": offset + len(items) < total,
         }
 
+    def list_subtree_page(self, world_id: str, frame_id: str, max_depth: int = 8,
+                          limit: int = 100, offset: int = 0) -> dict:
+        """按根参考系读取有界子树，供浏览器按空间区域分块加载。"""
+        world_id, frame_id = self._validate_identity(world_id, frame_id)
+        if isinstance(max_depth, bool) or not isinstance(max_depth, int) or not 0 <= max_depth <= 8:
+            raise SpatialFrameError("max_depth必须是0至8之间的整数")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise SpatialFrameError("limit必须是1至500之间的整数")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise SpatialFrameError("offset必须是非负整数")
+        cte = """
+            WITH RECURSIVE subtree AS (
+                SELECT world_id,frame_id,parent_frame_id,level,unit,position_json,
+                       entity_id,source_reference,created_at,updated_at,0 AS depth
+                FROM spatial_reference_frames
+                WHERE world_id=? AND frame_id=?
+                UNION ALL
+                SELECT child.world_id,child.frame_id,child.parent_frame_id,child.level,
+                       child.unit,child.position_json,child.entity_id,child.source_reference,
+                       child.created_at,child.updated_at,parent.depth+1
+                FROM spatial_reference_frames AS child
+                JOIN subtree AS parent
+                  ON child.world_id=parent.world_id
+                 AND child.parent_frame_id=parent.frame_id
+                WHERE parent.depth < ?
+            )
+        """
+        with self._connect() as conn:
+            total = conn.execute(
+                cte + " SELECT COUNT(*) AS total FROM subtree",
+                (world_id, frame_id, max_depth),
+            ).fetchone()["total"]
+            if total == 0:
+                raise SpatialFrameError("子树根参考系不存在或不属于当前世界")
+            rows = conn.execute(
+                cte + " SELECT * FROM subtree ORDER BY depth,frame_id LIMIT ? OFFSET ?",
+                (world_id, frame_id, max_depth, limit, offset),
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = self._public(row)
+            item["depth"] = item.pop("depth")
+            items.append(item)
+        return {
+            "root_frame_id": frame_id, "max_depth": max_depth, "items": items,
+            "total": total, "limit": limit, "offset": offset,
+            "has_more": offset + len(items) < total,
+        }
+
     def compose_position(self, world_id: str, frame_id: str) -> dict:
         world_id, frame_id = self._validate_identity(world_id, frame_id)
         chain = []
