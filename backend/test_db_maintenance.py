@@ -1,15 +1,27 @@
 import sqlite3
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from db_maintenance import backup_database, restore_database, verify_database
+
+
+@contextmanager
+def database_connection(path):
+    conn = sqlite3.connect(path)
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
 
 class DatabaseMaintenanceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.db = self.root / "main.sqlite3"
-        with sqlite3.connect(self.db) as conn:
+        with database_connection(self.db) as conn:
             conn.execute("CREATE TABLE sample(value TEXT)")
             conn.execute("INSERT INTO sample VALUES('original')")
 
