@@ -174,5 +174,5 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   }))
   return ()=>{active=false;disconnect?.()}
  },[worldId])
- return <div className="universe" ref={host}><div className="scene-hint">按住拖动可旋转 · 滚动滚轮可缩放 · 点击天体或空间参考系查看信息{spatialFrames?.length?' · 当前已载入 '+spatialFrames.length+' 个空间节点':''}</div><div className="scene-mode">{mode==='real'?'真实宇宙模式':mode==='fantasy'?'玄界模式':'双体系融合模式'}</div><div className="scene-stats" aria-label="三维场景性能监测">FPS {sceneStats.fps} · 可见 {sceneStats.visible}/{sceneStats.total} · Draw {sceneStats.drawCalls}</div></div>
+ return <div className="universe" ref={host}><div className="scene-hint">按住拖动可旋转 · 滚动滚轮可缩放 · 点击天体或空间参考系查看信息{spatialFrames?.length?' · 当前已载入 '+spatialFrames.length+' 个空间节点':''}{focusedEntityId?' · 已定位 '+focusedEntityId.replace('spatial-frame:',''):''}</div><div className="scene-mode">{mode==='real'?'真实宇宙模式':mode==='fantasy'?'玄界模式':'双体系融合模式'}</div><div className="scene-stats" aria-label="三维场景性能监测" style={{position:'absolute',right:12,bottom:12,zIndex:4,padding:'6px 10px',borderRadius:8,background:'rgba(5,9,20,.78)',color:'#b9d8f5',fontSize:11,pointerEvents:'none'}}>FPS {sceneStats.fps} · 可见 {sceneStats.visible}/{sceneStats.total} · Draw {sceneStats.drawCalls}</div></div>
 }
