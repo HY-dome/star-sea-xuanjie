@@ -88,6 +88,62 @@ class SpatialFrameStoreTests(unittest.TestCase):
         self.assertAlmostEqual(float(relative["position_m"]["x"]), 1000.0, places=8)
         self.assertAlmostEqual(float(relative["position_m"]["y"]), 0.0, places=8)
 
+    def test_spatial_schema_version_and_integrity_are_auditable(self):
+        status = self.store.schema_status()
+        self.assertEqual(status["schema_version"], 2)
+        self.assertEqual(status["coordinate_model"], "hierarchical-local-v2")
+        self.assertTrue(status["orientation_column"])
+        self.assertEqual(status["integrity_check"], "ok")
+        self.assertEqual(status["foreign_key_errors"], 0)
+        self.assertTrue(status["compatible"])
+        self.assertEqual(status["migrations"][0]["version"], 2)
+
+    def test_legacy_schema_migration_is_recorded_and_idempotent(self):
+        legacy_path = Path(self.temp.name) / "legacy-migration.sqlite3"
+        conn = sqlite3.connect(legacy_path)
+        try:
+            conn.execute("""
+                CREATE TABLE spatial_reference_frames (
+                    world_id TEXT NOT NULL, frame_id TEXT NOT NULL, parent_frame_id TEXT,
+                    level TEXT NOT NULL, unit TEXT NOT NULL, position_json TEXT NOT NULL,
+                    entity_id TEXT, source_reference TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                    PRIMARY KEY(world_id, frame_id)
+                )
+            """)
+            conn.commit()
+        finally:
+            conn.close()
+        migrated = SpatialFrameStore(legacy_path)
+        first = migrated.schema_status()
+        SpatialFrameStore(legacy_path)
+        second = migrated.schema_status()
+        self.assertTrue(first["compatible"])
+        self.assertEqual(first["schema_version"], 2)
+        self.assertEqual(len(first["migrations"]), 1)
+        self.assertEqual(first["migrations"], second["migrations"])
+
+    def test_batch_relative_transforms_share_origin_and_preserve_world_isolation(self):
+        half = 0.7071067811865476
+        self.store.put_frame(
+            self.world, "root", "universe", {"x": 0, "y": 0, "z": 0},
+            orientation={"x": 0, "y": 0, "z": half, "w": half},
+        )
+        self.store.put_frame(self.world, "galaxy", "galaxy", {"x": 10, "y": 0, "z": 0}, "km", "root")
+        self.store.put_frame(self.world, "planet-a", "planetary_body", {"x": 1, "y": 0, "z": 0}, "km", "galaxy")
+        self.store.put_frame(self.world, "planet-b", "planetary_body", {"x": 2, "y": 0, "z": 0}, "km", "galaxy")
+        batch = self.store.compose_relative_positions(self.world, ["planet-a", "planet-b"], "galaxy")
+        self.assertEqual(batch["count"], 2)
+        self.assertTrue(batch["read_only"])
+        self.assertEqual(batch["items"][0]["position_m"]["x"], "1000.000000000000000")
+        self.assertEqual(batch["items"][1]["position_m"]["x"], "2000.000000000000000")
+        with self.assertRaises(SpatialFrameError):
+            self.store.compose_relative_positions("XH-TEST-SPATIAL-OTHER", ["planet-a"], "galaxy")
+        with self.assertRaises(SpatialFrameError):
+            self.store.compose_relative_positions(self.world, ["planet-a", "planet-a"], "galaxy")
+        with self.assertRaises(SpatialFrameError):
+            self.store.compose_relative_positions(self.world, ["missing"], "galaxy")
+
     def test_rejects_missing_parent_and_invalid_level_order(self):
         with self.assertRaises(SpatialFrameError):
             self.store.put_frame(self.world, "child", "galaxy", {"x": 0, "y": 0, "z": 0}, parent_frame_id="missing")
