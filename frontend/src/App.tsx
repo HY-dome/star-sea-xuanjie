@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Activity, Atom, BrainCircuit, Database, CircleHelp, Clock3, Globe2, Layers3, Orbit, Pause, Play, Radio, Search, Settings2, Sparkles, Telescope, Zap } from 'lucide-react'
 import Universe from './Universe'
+import SpatialFramePanel from './SpatialFramePanel'
 import AdminPanel from './AdminPanel'
 import { bodies, layers, type Body } from './data'
 import { zhCN, statusLabel } from './i18n.zh-CN'
@@ -177,6 +178,7 @@ export default function App(){
      </div>
      {replayPreview&&<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:180,overflow:'auto',fontSize:12,marginTop:10}}>{JSON.stringify(replayPreview.state,null,2)}</pre>}
     </div>}
+    {testWorldId&&<SpatialFramePanel worldId={testWorldId}/>}
     <div className="scene-card"><Universe mode={mode} running={running} speed={speed} onSelect={setSelected} worldId={testWorldId} sceneBodies={testWorldBodies} onSimulationUpdate={handleSimulationUpdate} onStreamConnected={()=>setTestWorldStatus("数据库已载入："+testWorldBodies.length+" 个实体，实时状态流已连接")}/><div className="scene-toolbar"><div className="toolbar-group"><button onClick={()=>setRunning(!running)}>{running?<Pause size={15}/>:<Play size={15}/>} {running?'暂停':zhCN.simulation.continue}</button><span className="tool-divider"/><Clock3 size={15}/><span>{zhCN.simulation.time}</span><select value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={0.25}>0.25×</option><option value={1}>1×</option><option value={5}>5×</option><option value={20}>20×</option></select></div><div className="toolbar-group"><span className="tiny-live"/> {zhCN.simulation.live}</div></div></div>
     <div className="info-grid">
      <div className="info-card layer-card"><div className="card-head"><span>当前空间层级</span><Layers3 size={16}/></div><h2>{activeLayer?.[1]}</h2><p>{activeLayer?.[2]}</p><div className="layer-progress"><span style={{width:`${(Number(layer.slice(1))/11)*100}%`}}/></div><small>{layer} / U11</small></div>
