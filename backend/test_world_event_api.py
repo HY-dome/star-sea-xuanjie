@@ -1,0 +1,199 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+try:
+    from fastapi.testclient import TestClient
+    import main
+    from account_auth import AccountAuthStore
+    from content_ingest import ContentStore
+    from world_event_engine import WorldEventStore
+    CLIENT_AVAILABLE = True
+except Exception:
+    CLIENT_AVAILABLE = False
+
+
+@unittest.skipUnless(CLIENT_AVAILABLE, "FastAPI 测试依赖不可用")
+class WorldEventApiTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp_dir.name) / "world-event-api.sqlite3"
+        self.env_keys = (
+            "XUANJIE_ADMIN_TOKEN",
+            "XUANJIE_EDITOR_TOKEN",
+            "XUANJIE_REVIEWER_TOKEN",
+            "XUANJIE_READONLY_TOKEN",
+        )
+        self.previous_env = {key: os.environ.get(key) for key in self.env_keys}
+        self.tokens = {
+            "ADMIN": "test-event-admin-token-" + "a" * 40,
+            "EDITOR": "test-event-editor-token-" + "e" * 40,
+            "REVIEWER": "test-event-reviewer-token-" + "r" * 40,
+            "READ_ONLY": "test-event-readonly-token-" + "v" * 40,
+        }
+        for role, key in zip(self.tokens, self.env_keys):
+            os.environ[key] = self.tokens[role]
+
+        self.previous_stores = (
+            main.content_store,
+            main.auth_store,
+            main.world_event_store,
+        )
+        main.content_store = ContentStore(self.db_path)
+        main.auth_store = AccountAuthStore(self.db_path)
+        main.world_event_store = WorldEventStore(self.db_path)
+        self.client = TestClient(
+            main.app,
+            headers={"Authorization": f"Bearer {self.tokens['ADMIN']}"},
+        )
+        self.world_id = "XH-TEST-UNIVERSE-API-001"
+        self.entity_id = "XH-TEST-PLANET-API-001"
+
+    def tearDown(self):
+        self.client.close()
+        (
+            main.content_store,
+            main.auth_store,
+            main.world_event_store,
+        ) = self.previous_stores
+        for key, value in self.previous_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        self.temp_dir.cleanup()
+
+    def submit(self, key="api-event-001", patch=None, expected=0):
+        return self.client.post(
+            "/api/v1/simulation/events",
+            json={
+                "world_id": self.world_id,
+                "entity_id": self.entity_id,
+                "event_type": "STATE_PATCH",
+                "payload": {"patch": patch if patch is not None else {"population": 1234}},
+                "idempotency_key": key,
+                "expected_state_version": expected,
+            },
+        )
+
+    def test_write_endpoint_rejects_anonymous_request(self):
+        anonymous = TestClient(main.app)
+        try:
+            response = anonymous.post(
+                "/api/v1/simulation/events",
+                json={
+                    "world_id": self.world_id,
+                    "entity_id": self.entity_id,
+                    "event_type": "STATE_PATCH",
+                    "payload": {"patch": {"population": 1}},
+                    "idempotency_key": "anonymous-event",
+                },
+            )
+            self.assertEqual(response.status_code, 401, response.text)
+        finally:
+            anonymous.close()
+
+    def test_read_only_role_cannot_submit_world_event(self):
+        readonly = TestClient(
+            main.app,
+            headers={"Authorization": f"Bearer {self.tokens['READ_ONLY']}"},
+        )
+        try:
+            response = readonly.post(
+                "/api/v1/simulation/events",
+                json={
+                    "world_id": self.world_id,
+                    "entity_id": self.entity_id,
+                    "event_type": "STATE_PATCH",
+                    "payload": {"patch": {"population": 1}},
+                    "idempotency_key": "readonly-event",
+                },
+            )
+            self.assertEqual(response.status_code, 403, response.text)
+        finally:
+            readonly.close()
+
+    def test_http_submit_duplicate_and_execute_are_idempotent(self):
+        first = self.submit()
+        self.assertEqual(first.status_code, 200, first.text)
+        event_id = first.json()["event_id"]
+
+        duplicate = self.submit()
+        self.assertEqual(duplicate.status_code, 200, duplicate.text)
+        self.assertEqual(duplicate.json()["event_id"], event_id)
+        self.assertTrue(duplicate.json()["duplicate_submission"])
+
+        executed = self.client.post(f"/api/v1/simulation/events/{event_id}/execute")
+        self.assertEqual(executed.status_code, 200, executed.text)
+        self.assertEqual(executed.json()["status"], "SUCCEEDED")
+
+        repeated = self.client.post(f"/api/v1/simulation/events/{event_id}/execute")
+        self.assertEqual(repeated.status_code, 200, repeated.text)
+        self.assertTrue(repeated.json()["already_executed"])
+
+        state = self.client.get(
+            f"/api/v1/simulation/entities/{self.entity_id}/state",
+            params={"world_id": self.world_id},
+        )
+        self.assertEqual(state.status_code, 200, state.text)
+        self.assertEqual(state.json()["state_version"], 1)
+        self.assertEqual(state.json()["state"]["population"], 1234)
+
+    def test_http_idempotency_conflict_returns_409(self):
+        first = self.submit(key="same-api-key", patch={"population": 10})
+        self.assertEqual(first.status_code, 200, first.text)
+        second = self.submit(key="same-api-key", patch={"population": 20})
+        self.assertEqual(second.status_code, 409, second.text)
+
+    def test_http_stale_state_version_is_rejected_without_mutation(self):
+        first = self.submit(key="api-first", patch={"population": 100}, expected=0)
+        first_id = first.json()["event_id"]
+        self.assertEqual(
+            self.client.post(f"/api/v1/simulation/events/{first_id}/execute").json()["status"],
+            "SUCCEEDED",
+        )
+
+        stale = self.submit(key="api-stale", patch={"population": 200}, expected=0)
+        stale_id = stale.json()["event_id"]
+        rejected = self.client.post(f"/api/v1/simulation/events/{stale_id}/execute")
+        self.assertEqual(rejected.status_code, 200, rejected.text)
+        self.assertEqual(rejected.json()["status"], "REJECTED")
+
+        state = self.client.get(
+            f"/api/v1/simulation/entities/{self.entity_id}/state",
+            params={"world_id": self.world_id},
+        ).json()
+        self.assertEqual(state["state"]["population"], 100)
+        self.assertEqual(state["state_version"], 1)
+
+    def test_http_state_version_history_is_queryable(self):
+        submitted = self.submit(key="history-api", patch={"temperature": 288})
+        event_id = submitted.json()["event_id"]
+        self.client.post(f"/api/v1/simulation/events/{event_id}/execute")
+
+        history = self.client.get(
+            f"/api/v1/simulation/entities/{self.entity_id}/state/versions",
+            params={"world_id": self.world_id},
+        )
+        self.assertEqual(history.status_code, 200, history.text)
+        self.assertEqual(len(history.json()["items"]), 1)
+        self.assertEqual(history.json()["items"][0]["state"]["temperature"], 288)
+
+    def test_http_cancel_and_not_found_responses(self):
+        submitted = self.submit(key="cancel-api")
+        event_id = submitted.json()["event_id"]
+        cancelled = self.client.post(f"/api/v1/simulation/events/{event_id}/cancel")
+        self.assertEqual(cancelled.status_code, 200, cancelled.text)
+        self.assertEqual(cancelled.json()["status"], "CANCELLED")
+
+        missing = self.client.get("/api/v1/simulation/events/not-a-real-event")
+        self.assertEqual(missing.status_code, 404, missing.text)
+
+    def test_http_validation_rejects_identity_field_patch(self):
+        response = self.submit(key="protected-field", patch={"entity_id": "OTHER"})
+        self.assertEqual(response.status_code, 422, response.text)
+
+
+if __name__ == "__main__":
+    unittest.main()
