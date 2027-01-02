@@ -1,0 +1,49 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from spatial_frame_store import SpatialFrameError, SpatialFrameStore
+
+
+class SpatialFrameStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.store = SpatialFrameStore(Path(self.temp.name) / "frames.sqlite3")
+        self.world = "XH-TEST-SPATIAL-001"
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_persists_and_composes_nested_frames(self):
+        self.store.put_frame(self.world, "universe", "universe", {"x": "100000000000000000000", "y": 0, "z": 0}, "pc")
+        self.store.put_frame(self.world, "galaxy", "galaxy", {"x": 2, "y": 0, "z": 0}, "ly", "universe")
+        self.store.put_frame(self.world, "planet", "planetary_body", {"x": 10, "y": 0, "z": 0}, "km", "galaxy", entity_id="XH-TEST-PLANET-001")
+        composed = self.store.compose_position(self.world, "planet")
+        self.assertEqual(composed["leaf_frame_id"], "planet")
+        self.assertEqual(composed["precision"], "decimal-string")
+        self.assertEqual(len(self.store.list_frames(self.world)), 3)
+        self.assertEqual(self.store.list_frames(self.world, "galaxy")[0]["frame_id"], "planet")
+
+    def test_rejects_missing_parent_and_invalid_level_order(self):
+        with self.assertRaises(SpatialFrameError):
+            self.store.put_frame(self.world, "child", "galaxy", {"x": 0, "y": 0, "z": 0}, parent_frame_id="missing")
+        self.store.put_frame(self.world, "root", "galaxy", {"x": 0, "y": 0, "z": 0})
+        with self.assertRaises(SpatialFrameError):
+            self.store.put_frame(self.world, "bad-child", "universe", {"x": 0, "y": 0, "z": 0}, parent_frame_id="root")
+
+    def test_rejects_parent_cycles_and_keeps_worlds_isolated(self):
+        self.store.put_frame(self.world, "root", "universe", {"x": 0, "y": 0, "z": 0})
+        self.store.put_frame(self.world, "child", "galaxy", {"x": 1, "y": 0, "z": 0}, parent_frame_id="root")
+        with self.assertRaises(SpatialFrameError):
+            self.store.put_frame(self.world, "root", "universe", {"x": 0, "y": 0, "z": 0}, parent_frame_id="child")
+        self.store.put_frame("XH-TEST-SPATIAL-002", "root", "universe", {"x": 9, "y": 0, "z": 0})
+        self.assertEqual(self.store.get_frame(self.world, "root")["position"]["x"], 0)
+        self.assertEqual(self.store.get_frame("XH-TEST-SPATIAL-002", "root")["position"]["x"], 9)
+
+    def test_rejects_invalid_coordinates(self):
+        with self.assertRaises(SpatialFrameError):
+            self.store.put_frame(self.world, "bad", "universe", {"x": "NaN", "y": 0, "z": 0})
+
+
+if __name__ == "__main__":
+    unittest.main()
