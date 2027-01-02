@@ -1119,6 +1119,23 @@ def list_spatial_reference_frames(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@app.get("/api/v1/spatial/worlds/{world_id}/frames/{frame_id}/subtree")
+def get_spatial_reference_frame_subtree(
+    world_id: str,
+    frame_id: str,
+    max_depth: int = Query(default=8, ge=0, le=8),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
+    try:
+        return {
+            "world_id": world_id,
+            **spatial_frame_store.list_subtree_page(world_id, frame_id, max_depth, limit, offset),
+        }
+    except SpatialFrameError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.get("/api/v1/spatial/worlds/{world_id}/frames/{frame_id}/position")
 def get_spatial_reference_frame_position(world_id: str, frame_id: str):
     try:
