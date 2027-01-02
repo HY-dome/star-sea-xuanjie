@@ -15,6 +15,10 @@ from spatial_coordinates import (
     CoordinateValidationError, convert_distance, describe_coordinate_system,
     scene_to_world, world_to_scene,
 )
+from spatial_hierarchy import (
+    SpatialHierarchyError, compose_hierarchical_position, describe_spatial_hierarchy,
+)
+from world_time_control import WorldClockStore, WorldClockError
 
 from content_ingest import ContentStore, inspect_content, load_manifest, validate_manifest
 
@@ -119,6 +123,7 @@ DB_PATH = Path(os.getenv("XUANJIE_CONTENT_DB", str(BASE_DIR / "data" / "content_
 content_store = ContentStore(DB_PATH)
 auth_store = AccountAuthStore(DB_PATH)
 world_event_store = WorldEventStore(DB_PATH)
+world_clock_store = WorldClockStore(DB_PATH)
 
 
 class SimulationSocketHub:
@@ -228,6 +233,17 @@ class SimulationConfig(BaseModel):
 
 class SnapshotRestoreRequest(BaseModel):
     restore_key: str = Field(min_length=1, max_length=200)
+
+
+class WorldClockConfigureRequest(BaseModel):
+    paused: bool | None = None
+    rate: float | None = Field(default=None, gt=0, le=100000)
+    expected_version: int | None = Field(default=None, ge=1)
+
+
+class WorldClockAdvanceRequest(BaseModel):
+    seconds_per_tick: float = Field(default=1.0, gt=0, le=86400)
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class WorldEventSubmitRequest(BaseModel):
