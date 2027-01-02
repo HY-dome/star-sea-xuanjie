@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,29 @@ class SpatialFrameStoreTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_migrates_legacy_frame_table_with_identity_orientation(self):
+        legacy_path = Path(self.temp.name) / "legacy.sqlite3"
+        with sqlite3.connect(legacy_path) as conn:
+            conn.execute("""
+                CREATE TABLE spatial_reference_frames (
+                    world_id TEXT NOT NULL, frame_id TEXT NOT NULL, parent_frame_id TEXT,
+                    level TEXT NOT NULL, unit TEXT NOT NULL, position_json TEXT NOT NULL,
+                    entity_id TEXT, source_reference TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                    PRIMARY KEY(world_id, frame_id)
+                )
+            """)
+            conn.execute(
+                "INSERT INTO spatial_reference_frames VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (self.world, "legacy-root", None, "universe", "m",
+                 '{"x":"0","y":"0","z":"0"}', None, "", "2027-01-01T00:00:00Z", "2027-01-01T00:00:00Z"),
+            )
+        migrated = SpatialFrameStore(legacy_path)
+        saved = migrated.get_frame(self.world, "legacy-root")
+        self.assertEqual(saved["orientation"], {"x": 0, "y": 0, "z": 0, "w": 1})
+        composed = migrated.compose_position(self.world, "legacy-root")
+        self.assertEqual(composed["coordinate_model"], "hierarchical-local-v2")
 
     def test_persists_and_composes_nested_frames(self):
         self.store.put_frame(self.world, "universe", "universe", {"x": "100000000000000000000", "y": 0, "z": 0}, "pc")
