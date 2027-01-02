@@ -5,7 +5,7 @@ import { openSimulationStream, type SimulationStreamMessage } from './simulation
 
 export default function Universe({mode, running, speed, onSelect, worldId, sceneBodies, onSimulationUpdate, onStreamConnected}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;sceneBodies?:Body[];onSimulationUpdate?:(message:SimulationStreamMessage)=>void;onStreamConnected?:()=>void}) {
  const host=useRef<HTMLDivElement>(null)
- const objectsRef=useRef<{mesh:THREE.Mesh;meshes:THREE.Mesh[];pivot:THREE.Group;b:Body}[]>([])
+ const objectsRef=useRef<{mesh:THREE.Mesh;meshes:THREE.Mesh[];lod:THREE.LOD;pivot:THREE.Group;b:Body}[]>([])
  const visibleBodies=sceneBodies?.length?sceneBodies:bodies
  const state=useRef({running,speed,mode,onSelect,onSimulationUpdate,onStreamConnected})
  state.current={running,speed,mode,onSelect,onSimulationUpdate,onStreamConnected}
@@ -57,7 +57,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
    }
    mesh.userData.body=b
    if(b.entityId)sceneGroups.set(b.entityId,pivot)
-   return {pivot,mesh,meshes,b}
+   return {pivot,mesh,meshes,lod,pivot,b}
   })
   objectsRef.current=objects
   const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2()
@@ -90,7 +90,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
     target.mesh.userData.stateVersion=message.state_version
     const position=nextState.position
     if(position&&typeof position.x==='number'&&typeof position.y==='number'&&typeof position.z==='number'&&target.b.distance===0){
-     target.mesh.position.set(position.x,position.y,position.z)
+     target.lod.position.set(position.x,position.y,position.z)
     }
     if(typeof nextState.color==='string'&&/^#[0-9a-fA-F]{6}$/.test(nextState.color)){
      const material=target.mesh.material as THREE.MeshStandardMaterial
