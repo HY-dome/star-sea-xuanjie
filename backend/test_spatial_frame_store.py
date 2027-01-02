@@ -187,6 +187,20 @@ class SpatialFrameStoreTests(unittest.TestCase):
         self.assertEqual(result["scanned_children"], 2)
         self.assertFalse(result["scan_complete"])
         self.assertTrue(result["has_more"])
+        self.assertEqual(result["next_candidate_offset"], 2)
+        next_batch = self.store.query_child_tiles(
+            self.world, "root",
+            {"min_x": 0, "max_x": 10, "min_y": 0, "max_y": 1, "min_z": 0, "max_z": 1},
+            max_candidates=2, candidate_offset=result["next_candidate_offset"],
+        )
+        self.assertEqual(next_batch["scanned_children"], 2)
+        self.assertTrue(next_batch["scan_complete"])
+        self.assertEqual(next_batch["candidate_offset"], 2)
+        self.assertEqual(next_batch["next_candidate_offset"], 4)
+        self.assertEqual(
+            {item["frame_id"] for item in result["items"] + next_batch["items"]},
+            {"child-0", "child-1", "child-2", "child-3"},
+        )
 
 if __name__ == "__main__":
     unittest.main()
