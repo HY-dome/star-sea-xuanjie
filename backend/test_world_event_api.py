@@ -339,6 +339,100 @@ class WorldEventApiTests(unittest.TestCase):
         self.assertEqual(state["state"]["population"], 100)
         self.assertEqual(state["state_version"], 3)
 
+    def test_snapshot_restores_complete_fixture_topology_and_relations(self):
+        seeded = main.seed_test_universe(self.world_id, main.content_store, main.world_event_store)
+        self.assertEqual(seeded["entity_count"], 18)
+        self.assertEqual(seeded["relation_count"], 17)
+        tick = self.client.post(f"/api/v1/simulation/worlds/{self.world_id}/ticks/0/execute")
+        self.assertEqual(tick.status_code, 200, tick.text)
+        created = self.client.post(f"/api/v1/simulation/worlds/{self.world_id}/ticks/0/snapshot")
+        self.assertEqual(created.status_code, 200, created.text)
+        snapshot_id = created.json()["snapshot_id"]
+        snapshot = self.client.get(f"/api/v1/simulation/snapshots/{snapshot_id}").json()["snapshot"]
+        self.assertEqual(len(snapshot["world_entities"]), 18)
+        self.assertEqual(len(snapshot["world_entity_relations"]), 17)
+
+        extra = main.content_store.create_entity("LOCATION", self.world_id + "::后来新增地点", "快照之后新增")
+        self.assertTrue(extra["created"])
+        planet = next(item for item in seeded["entities"] if item["kind"] == "PLANET")
+        city = next(item for item in seeded["entities"] if item["kind"] == "CITY")
+        main.content_store.link_entities(planet["id"], city["id"], "RELATED_TO", "快照之后新增关系")
+        before_restore = self.client.get(f"/api/v1/simulation/snapshots/{snapshot_id}/diff")
+        self.assertFalse(before_restore.json()["matches_snapshot"])
+        self.assertIn(extra["id"], before_restore.json()["added_entities"])
+
+        restored = self.client.post(
+            f"/api/v1/simulation/snapshots/{snapshot_id}/restore",
+            json={"restore_key": "full-topology-restore-001"},
+        )
+        self.assertEqual(restored.status_code, 200, restored.text)
+        self.assertEqual(restored.json()["topology_entity_count"], 18)
+        self.assertEqual(restored.json()["relation_count"], 17)
+        self.assertEqual(restored.json()["retired_entity_count"], 1)
+        after_restore = self.client.get(f"/api/v1/simulation/snapshots/{snapshot_id}/diff")
+        self.assertTrue(after_restore.json()["matches_snapshot"], after_restore.text)
+        self.assertEqual(main.content_store.get_entity(extra["id"])["lifecycle_status"], "RETIRED")
+        scene = main.get_test_universe(self.world_id, main.content_store, main.world_event_store)
+        self.assertEqual(scene["entity_count"], 18)
+
+    def test_world_timeline_and_read_only_state_replay(self):
+        first = self.client.post(
+            "/api/v1/simulation/events",
+            json={
+                "world_id": self.world_id, "entity_id": self.entity_id,
+                "event_type": "STATE_PATCH", "payload": {"patch": {"population": 11}},
+                "idempotency_key": "timeline-event-1", "expected_state_version": 0,
+            },
+        ).json()
+        self.client.post(f"/api/v1/simulation/events/{first['event_id']}/execute")
+        second = self.client.post(
+            "/api/v1/simulation/events",
+            json={
+                "world_id": self.world_id, "entity_id": self.entity_id,
+                "event_type": "STATE_PATCH", "payload": {"patch": {"population": 22}},
+                "idempotency_key": "timeline-event-2", "expected_state_version": 1,
+            },
+        ).json()
+        self.client.post(f"/api/v1/simulation/events/{second['event_id']}/execute")
+        timeline = self.client.get(f"/api/v1/simulation/worlds/{self.world_id}/timeline")
+        self.assertEqual(timeline.status_code, 200, timeline.text)
+        self.assertEqual(len(timeline.json()["events"]), 2)
+        replay = self.client.get(
+            f"/api/v1/simulation/worlds/{self.world_id}/entities/{self.entity_id}/replay",
+            params={"state_version": 1},
+        )
+        self.assertEqual(replay.status_code, 200, replay.text)
+        self.assertEqual(replay.json()["state"]["population"], 11)
+        self.assertTrue(replay.json()["read_only"])
+        current = self.client.get(
+            f"/api/v1/simulation/entities/{self.entity_id}/state",
+            params={"world_id": self.world_id},
+        ).json()
+        self.assertEqual(current["state"]["population"], 22)
+
+    def test_spatial_coordinate_conversion_api(self):
+        distance = self.client.post(
+            "/api/v1/spatial/convert-distance",
+            json={"value": 1, "from_unit": "AU", "to_unit": "km"},
+        )
+        self.assertEqual(distance.status_code, 200, distance.text)
+        self.assertAlmostEqual(distance.json()["value"], 149597870.7, places=4)
+        scene = self.client.post(
+            "/api/v1/spatial/world-to-scene",
+            json={
+                "position": {"x": 110, "y": 220, "z": 330},
+                "origin": {"x": 100, "y": 200, "z": 300},
+                "scene_units_per_meter": 0.1,
+            },
+        )
+        self.assertEqual(scene.status_code, 200, scene.text)
+        self.assertEqual(scene.json()["position"], {"x": 1, "y": 2, "z": 3})
+        invalid = self.client.post(
+            "/api/v1/spatial/convert-distance",
+            json={"value": 1, "from_unit": "sim", "to_unit": "km"},
+        )
+        self.assertEqual(invalid.status_code, 422)
+
     def test_http_simulation_tick_executes_due_events_in_priority_order(self):
         low = self.client.post(
             "/api/v1/simulation/events",
