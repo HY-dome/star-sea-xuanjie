@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from account_auth import AccountAuthStore
 from mfa_security import MFAConfigurationError
 from world_event_engine import WorldEventStore, EventValidationError, EventConflictError, EventNotFoundError
+from test_world_seed import seed_test_universe, get_test_universe
 
 from content_ingest import ContentStore, inspect_content, load_manifest, validate_manifest
 
@@ -654,6 +655,29 @@ def check_content_manifest():
     if not manifest_path.exists():
         raise HTTPException(status_code=503, detail="迁移清单文件不存在")
     return validate_manifest(load_manifest(manifest_path))
+
+
+@app.post("/api/v1/world/test-fixtures/{world_id}")
+def create_test_world_fixture(
+    world_id: str,
+    authorization: str = Header(default="", alias="Authorization"),
+):
+    """仅管理员可生成隔离测试宇宙；不会写入正式设定档案。"""
+    _require_admin_token(authorization)
+    try:
+        return seed_test_universe(world_id, content_store, world_event_store)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (RuntimeError, EventValidationError, EventConflictError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/test-fixtures/{world_id}")
+def read_test_world_fixture(world_id: str):
+    try:
+        return get_test_universe(world_id, content_store, world_event_store)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/api/v1/world/entities")
