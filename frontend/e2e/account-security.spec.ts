@@ -129,6 +129,9 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await expect(page.getByText(new RegExp('已定位 ' + spatialChild))).toBeVisible()
   await expect(page.getByLabel('三维场景性能监测')).toBeVisible()
   await page.getByRole('button', { name: '开启相机视野自动加载' }).click()
+  const viewportTileRequest = page.waitForRequest(request =>
+    request.url().includes('/tiles?') && request.url().includes('min_z=') && request.url().includes('max_z='),
+  )
   const universeCanvas = page.locator('.universe canvas')
   const canvasBounds = await universeCanvas.boundingBox()
   if (!canvasBounds) throw new Error('三维画布未生成布局边界')
@@ -136,6 +139,8 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.mouse.down()
   await page.mouse.move(canvasBounds.x + canvasBounds.width / 2 + 36, canvasBounds.y + canvasBounds.height / 2 + 18, { steps: 3 })
   await page.mouse.up()
+  const viewportRequest = new URL((await viewportTileRequest).url())
+  expect(Number(viewportRequest.searchParams.get('min_z'))).toBeLessThan(Number(viewportRequest.searchParams.get('max_z')))
   await expect(page.getByLabel('相机视野加载计数')).toHaveText('相机视野自动加载次数：1')
   await expect(page.getByText(/空间瓦片已加载：本批命中/)).toBeVisible()
   await page.getByRole('button', { name: '关闭相机视野自动加载' }).click()
