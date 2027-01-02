@@ -286,6 +286,7 @@ export default function SpatialFramePanel({
       </div>
       {tileResult && <button className="outline-btn" style={{ marginTop: 8 }} onClick={() => {
         tileAbort.current?.abort()
+        tileCache.current.clear()
         setTileResult(null)
         onTilesLoaded?.([], tileSize)
         setStatus('已卸载当前空间瓦片节点；场景对象随之释放。')
