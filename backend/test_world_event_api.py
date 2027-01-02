@@ -247,6 +247,7 @@ class WorldEventApiTests(unittest.TestCase):
             main.app,
             headers={"Authorization": f"Bearer {session_token}"},
         )
+        from starlette.websockets import WebSocketDisconnect
         try:
             ticket_response = session_client.post("/api/auth/ws-ticket")
             self.assertEqual(ticket_response.status_code, 200, ticket_response.text)
@@ -278,15 +279,13 @@ class WorldEventApiTests(unittest.TestCase):
                 self.assertEqual(message["entity_id"], self.entity_id)
                 self.assertEqual(message["state_version"], 1)
                 self.assertEqual(message["payload"]["state"]["population"], 456)
+            with self.assertRaises(WebSocketDisconnect):
+                with session_client.websocket_connect(
+                    f"/api/v1/simulation/stream?world_id={self.world_id}&ticket={ticket}"
+                ):
+                    pass
         finally:
             session_client.close()
-
-        from starlette.websockets import WebSocketDisconnect
-        with self.assertRaises(WebSocketDisconnect):
-            with session_client.websocket_connect(
-                f"/api/v1/simulation/stream?world_id={self.world_id}&ticket={ticket}"
-            ):
-                pass
 
     def test_http_snapshot_create_inspect_and_idempotent_restore(self):
         initial = self.client.post(
