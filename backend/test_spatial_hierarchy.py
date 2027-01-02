@@ -14,7 +14,7 @@ class SpatialHierarchyTests(unittest.TestCase):
             {"id": "planet", "level": "planetary_body", "parent_id": "galaxy", "unit": "km",
              "position": {"x": "12.25", "y": "0", "z": "0"}},
         ])
-        self.assertEqual(result["coordinate_model"], "hierarchical-local-v1")
+        self.assertEqual(result["coordinate_model"], "hierarchical-local-v2")
         self.assertEqual(result["precision"], "decimal-string")
         self.assertTrue(result["position_m"]["x"].startswith("30856775814913672"))
 
@@ -32,11 +32,31 @@ class SpatialHierarchyTests(unittest.TestCase):
         with self.assertRaises(SpatialHierarchyError):
             compose_hierarchical_position([{**base, "position": {"x": "NaN", "y": 0, "z": 0}}])
 
+    def test_rotates_child_translation_by_parent_quaternion(self):
+        half = 0.7071067811865476
+        result = compose_hierarchical_position([
+            {"id": "root", "level": "universe", "parent_id": None, "unit": "m",
+             "position": {"x": "100000000000000000000", "y": "0", "z": "0"},
+             "orientation": {"x": 0, "y": 0, "z": half, "w": half}},
+            {"id": "galaxy", "level": "galaxy", "parent_id": "root", "unit": "km",
+             "position": {"x": "2", "y": "0", "z": "0"}},
+        ])
+        self.assertTrue(result["position_m"]["x"].startswith("100000000000000000000"))
+        self.assertTrue(result["position_m"]["y"].startswith("2000"))
+        self.assertAlmostEqual(float(result["orientation"]["z"]), half, places=12)
+        self.assertEqual(result["coordinate_model"], "hierarchical-local-v2")
+
+    def test_rejects_non_unit_quaternion(self):
+        base = {"id": "root", "level": "universe", "parent_id": None,
+                "position": {"x": 0, "y": 0, "z": 0}, "orientation": {"x": 0, "y": 0, "z": 0, "w": 2}}
+        with self.assertRaises(SpatialHierarchyError):
+            compose_hierarchical_position([base])
+
     def test_contract_discloses_scope(self):
         contract = describe_spatial_hierarchy()
-        self.assertEqual(contract["model_version"], "hierarchical-local-v1")
+        self.assertEqual(contract["model_version"], "hierarchical-local-v2")
         self.assertIn("city", contract["levels"])
-
+        self.assertIn("四元数姿态", contract["composition"])
 
 if __name__ == "__main__":
     unittest.main()
