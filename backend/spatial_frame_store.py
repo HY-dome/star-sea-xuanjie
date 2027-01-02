@@ -65,10 +65,10 @@ class SpatialFrameStore:
                 if "orientation_json" not in columns:
                     conn.execute("""ALTER TABLE spatial_reference_frames ADD COLUMN orientation_json TEXT NOT NULL DEFAULT '{"x":0,"y":0,"z":0,"w":1}'""")
                     migration_key = "hierarchical-local-v2-add-orientation"
-                    checksum = "sha256:spatial-orientation-json-v2"
+                    checksum = "sha256:7f8f792b7a225ba7b1b4e3541f6403c00cc372bbcb127ada40e3d50e785bbd53"
                 else:
                     migration_key = "hierarchical-local-v2-baseline"
-                    checksum = "sha256:spatial-orientation-json-v2"
+                    checksum = "sha256:7f8f792b7a225ba7b1b4e3541f6403c00cc372bbcb127ada40e3d50e785bbd53"
                 conn.execute(
                     "INSERT OR IGNORE INTO spatial_schema_migrations(version,migration_key,checksum,applied_at) VALUES(2,?,?,?)",
                     (migration_key, checksum, _now()),
