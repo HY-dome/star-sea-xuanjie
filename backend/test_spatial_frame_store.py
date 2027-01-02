@@ -41,6 +41,13 @@ class SpatialFrameStoreTests(unittest.TestCase):
         self.assertEqual(saved["orientation"], {"x": 0, "y": 0, "z": 0, "w": 1})
         composed = migrated.compose_position(self.world, "legacy-root")
         self.assertEqual(composed["coordinate_model"], "hierarchical-local-v2")
+        with migrated._connect() as conn:
+            legacy_columns = conn.execute(
+                "SELECT world_id,frame_id,parent_frame_id,level,unit,position_json,entity_id,source_reference,created_at,updated_at "
+                "FROM spatial_reference_frames WHERE world_id=? AND frame_id=?",
+                (self.world, "legacy-root"),
+            ).fetchone()
+        self.assertEqual(legacy_columns["frame_id"], "legacy-root")
 
     def test_persists_and_composes_nested_frames(self):
         self.store.put_frame(self.world, "universe", "universe", {"x": "100000000000000000000", "y": 0, "z": 0}, "pc")
@@ -96,6 +103,7 @@ class SpatialFrameStoreTests(unittest.TestCase):
         self.assertEqual(status["integrity_check"], "ok")
         self.assertEqual(status["foreign_key_errors"], 0)
         self.assertTrue(status["compatible"])
+        self.assertIn("旧版读取器", status["rollback_compatibility"])
         self.assertEqual(status["migrations"][0]["version"], 2)
 
     def test_legacy_schema_migration_is_recorded_and_idempotent(self):
