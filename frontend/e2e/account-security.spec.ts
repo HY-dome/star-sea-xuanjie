@@ -21,6 +21,53 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.getByRole('button', { name: '登录' }).click()
   await expect(page.getByText(/当前账户：e2e\.admin/).first().first()).toBeVisible()
 
+  // 在真实 Chromium 浏览器中验证短时票据、WebSocket 连接和事件状态推送。
+  const adminTokenForStream = await page.evaluate(() => sessionStorage.getItem('xuanjie_admin_token'))
+  expect(adminTokenForStream).toBeTruthy()
+  const streamTicketResponse = await request.post('/api/auth/ws-ticket', {
+    headers: { Authorization: 'Bearer ' + adminTokenForStream },
+  })
+  expect(streamTicketResponse.status()).toBe(200)
+  const streamTicket = (await streamTicketResponse.json()).ticket
+  const streamWorld = 'XH-TEST-UNIVERSE-E2E-WS'
+  const streamEntity = 'XH-TEST-ENTITY-E2E-WS'
+  await page.evaluate(async ({ worldId, ticket }) => {
+    await new Promise<void>((resolve, reject) => {
+      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+      const socket = new WebSocket(protocol + '//' + location.host +
+        '/api/v1/simulation/stream?world_id=' + encodeURIComponent(worldId) +
+        '&ticket=' + encodeURIComponent(ticket))
+      ;(window as any).__simulationSocket = socket
+      ;(window as any).__simulationMessages = []
+      socket.onmessage = event => (window as any).__simulationMessages.push(JSON.parse(String(event.data)))
+      socket.onopen = () => resolve()
+      socket.onerror = () => reject(new Error('WebSocket 连接失败'))
+    })
+  }, { worldId: streamWorld, ticket: streamTicket })
+  const streamEvent = await request.post('/api/v1/simulation/events', {
+    headers: { Authorization: 'Bearer ' + adminTokenForStream },
+    data: {
+      world_id: streamWorld,
+      entity_id: streamEntity,
+      event_type: 'STATE_PATCH',
+      payload: { patch: { population: 77 } },
+      idempotency_key: 'e2e-websocket-state-event',
+      expected_state_version: 0,
+    },
+  })
+  expect(streamEvent.status()).toBe(200)
+  const streamEventId = (await streamEvent.json()).event_id
+  const streamExecution = await request.post('/api/v1/simulation/events/' + streamEventId + '/execute', {
+    headers: { Authorization: 'Bearer ' + adminTokenForStream },
+  })
+  expect(streamExecution.status()).toBe(200)
+  await expect.poll(async () => page.evaluate(() => (window as any).__simulationMessages.length)).toBe(1)
+  const streamMessage = await page.evaluate(() => (window as any).__simulationMessages[0])
+  expect(streamMessage.message_type).toBe('ENTITY_STATE_UPDATED')
+  expect(streamMessage.entity_id).toBe(streamEntity)
+  expect(streamMessage.state_version).toBe(1)
+  await page.evaluate(() => (window as any).__simulationSocket.close())
+
   const secondLogin = await request.post('/api/auth/login', { data: { username, password: adminPassword } })
   expect(secondLogin.status()).toBe(200)
   const secondToken = (await secondLogin.json()).access_token
