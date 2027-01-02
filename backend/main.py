@@ -253,6 +253,7 @@ class SpatialFrameRequest(BaseModel):
     level: str = Field(min_length=1, max_length=32)
     unit: str = Field(default="m", min_length=1, max_length=8)
     position: dict
+    orientation: dict = Field(default_factory=lambda: {"x": 0, "y": 0, "z": 0, "w": 1})
     entity_id: str | None = Field(default=None, max_length=128)
     source_reference: str = Field(default="", max_length=2048)
 
@@ -1100,6 +1101,7 @@ def put_spatial_reference_frame(world_id: str, frame_id: str, request: SpatialFr
         return spatial_frame_store.put_frame(
             world_id, frame_id, request.level, request.position, request.unit,
             request.parent_frame_id, request.entity_id, request.source_reference,
+            request.orientation,
         )
     except SpatialFrameError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
