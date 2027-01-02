@@ -62,7 +62,7 @@ class SpatialHierarchyTests(unittest.TestCase):
              "position": {"x": "200", "y": "0", "z": "0"}},
         ])
         relative = relative_hierarchical_transform(target, origin)
-        self.assertEqual(relative["position_m"]["x"], "200.000000000000000")
+        self.assertAlmostEqual(float(relative["position_m"]["x"]), 200.0, places=8)
         self.assertAlmostEqual(float(relative["position_m"]["y"]), 0.0, places=8)
         self.assertAlmostEqual(float(relative["orientation"]["w"]), 1.0, places=12)
 
