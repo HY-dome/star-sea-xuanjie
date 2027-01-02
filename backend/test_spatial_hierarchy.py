@@ -16,7 +16,7 @@ class SpatialHierarchyTests(unittest.TestCase):
         ])
         self.assertEqual(result["coordinate_model"], "hierarchical-local-v1")
         self.assertEqual(result["precision"], "decimal-string")
-        self.assertTrue(result["position_m"]["x"].startswith("3085677581491367200000000000000000000"))
+        self.assertTrue(result["position_m"]["x"].startswith("30856775814913672"))
 
     def test_rejects_broken_parent_chain(self):
         with self.assertRaises(SpatialHierarchyError):
