@@ -32,14 +32,19 @@ export default function SpatialFramePanel({
   worldId,
   onTilesLoaded,
   onFocusFrame,
+  onEnterFrame,
+  activeFrameId,
   viewportBounds,
 }: {
   worldId: string
   onTilesLoaded?: (frames: SpatialTileFrame[], tileSizeM: string) => void
   onFocusFrame?: (frameId: string) => void
+  onEnterFrame?: (frameId: string) => void
+  activeFrameId?: string
   viewportBounds?: CameraViewportBounds
 }) {
   const [frames, setFrames] = useState<SpatialFrame[]>([])
+  const [activeReferenceFrameId, setActiveReferenceFrameId] = useState<string | undefined>(undefined)
   const [hasMore, setHasMore] = useState(false)
   const [nextOffset, setNextOffset] = useState(0)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -143,8 +148,8 @@ export default function SpatialFramePanel({
     }
   }
 
-  const loadTiles = async (offset = 0, candidateOffset = 0, append = false, viewport?: CameraViewportBounds) => {
-    const parentId = subtree?.root_frame_id || parentFrameId || frames.find(frame => frame.level === 'universe')?.frame_id
+  const loadTiles = async (offset = 0, candidateOffset = 0, append = false, viewport?: CameraViewportBounds, requestedParentId?: string) => {
+    const parentId = requestedParentId || activeReferenceFrameId || subtree?.root_frame_id || parentFrameId || frames.find(frame => frame.level === 'universe')?.frame_id
     if (!parentId) {
       setStatus('请先创建或选择一个父参考系，再查询其局部空间瓦片。')
       return
@@ -213,7 +218,15 @@ export default function SpatialFramePanel({
     setViewportLoadCount(count => count + 1)
     setStatus('相机视野已更新，正在自动加载对应空间瓦片…')
     void loadTiles(0, 0, false, viewportBounds)
-  }, [autoViewportLoading, viewportBounds?.key, worldId])
+  }, [autoViewportLoading, viewportBounds?.key, worldId, activeReferenceFrameId])
+
+  const enterReferenceFrame = (id: string) => {
+    setActiveReferenceFrameId(id)
+    setSubtree(null)
+    onEnterFrame?.(id)
+    setStatus('已切换观察参考系：' + id + '；三维场景将以该参考系为局部原点。')
+    void loadTiles(0, 0, false, undefined, id)
+  }
 
   const inspectFrame = async (id: string) => {
     onFocusFrame?.(id)
@@ -232,6 +245,7 @@ export default function SpatialFramePanel({
   return <section className="fixture-toolbar" style={{ display: 'block', marginTop: 12 }}>
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
       <b>多尺度空间参考系目录</b>
+      {activeReferenceFrameId && <span style={{ fontSize: 11 }}>当前局部原点：{activeReferenceFrameId}</span>}
       <span>{status}</span>
     </div>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 8, marginTop: 10 }}>
@@ -263,6 +277,9 @@ export default function SpatialFramePanel({
         </button>
         <button className="outline-btn" aria-label={'读取子树 ' + frame.frame_id}
           onClick={() => void loadSubtree(frame.frame_id)}>读取子树</button>
+        <button className="outline-btn" aria-label={'进入参考系 ' + frame.frame_id}
+          aria-pressed={activeReferenceFrameId === frame.frame_id}
+          onClick={() => enterReferenceFrame(frame.frame_id)}>进入此参考系</button>
       </div>)}
     </div>
     {subtree && <div aria-label="空间子树视图" style={{ marginTop: 10, padding: 10, border: '1px solid var(--border)', borderRadius: 8 }}>
