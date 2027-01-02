@@ -48,6 +48,7 @@ export default function SpatialFramePanel({
   const [level, setLevel] = useState('universe')
   const [unit, setUnit] = useState('m')
   const [position, setPosition] = useState({ x: '0', y: '0', z: '0' })
+  const [orientation, setOrientation] = useState({ x: '0', y: '0', z: '0', w: '1' })
   const [status, setStatus] = useState('读取世界参考系目录…')
   const [composed, setComposed] = useState<any>(null)
   const [subtree, setSubtree] = useState<{ root_frame_id: string; total: number; items: Array<SpatialFrame & { depth: number }> } | null>(null)
@@ -104,6 +105,7 @@ export default function SpatialFramePanel({
           body: JSON.stringify({
             parent_frame_id: parentFrameId || null, level, unit,
             position: { x: position.x, y: position.y, z: position.z },
+            orientation: { x: Number(orientation.x), y: Number(orientation.y), z: Number(orientation.z), w: Number(orientation.w) },
           }),
         },
       )
@@ -248,7 +250,11 @@ export default function SpatialFramePanel({
       {(['x', 'y', 'z'] as const).map(axis =>
         <input key={axis} aria-label={axis + '坐标'} value={position[axis]} onChange={e => setPosition(current => ({ ...current, [axis]: e.target.value }))} placeholder={axis + '局部坐标'} />
       )}
+      {(['x', 'y', 'z', 'w'] as const).map(axis =>
+        <input key={'orientation-' + axis} aria-label={'姿态四元数 ' + axis} value={orientation[axis]} onChange={e => setOrientation(current => ({ ...current, [axis]: e.target.value }))} placeholder={'姿态 ' + axis} />
+      )}
       <button className="outline-btn" onClick={() => void saveFrame()} disabled={busy || !frameId.trim()}>{busy ? '保存中…' : '保存参考系'}</button>
+      <span style={{ gridColumn: '1 / -1', fontSize: 11, opacity: .72 }}>姿态采用单位四元数 x/y/z/w；默认 (0,0,0,1) 表示不旋转。</span>
     </div>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
       {frames.map(frame => <div key={frame.frame_id} style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
