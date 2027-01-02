@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +18,9 @@ class SpatialBatchApiTests(unittest.TestCase):
         import main
         self.temp = tempfile.TemporaryDirectory()
         self.previous_store = main.spatial_frame_store
+        self.previous_admin_token = os.environ.get("XUANJIE_ADMIN_TOKEN")
+        self.admin_token = "spatial-api-admin-token-" + ("x" * 40)
+        os.environ["XUANJIE_ADMIN_TOKEN"] = self.admin_token
         main.spatial_frame_store = SpatialFrameStore(Path(self.temp.name) / "spatial-api.sqlite3")
         self.store = main.spatial_frame_store
         self.world = "XH-TEST-SPATIAL-API-001"
@@ -24,12 +28,16 @@ class SpatialBatchApiTests(unittest.TestCase):
         self.store.put_frame(self.world, "galaxy", "galaxy", {"x": 10, "y": 0, "z": 0}, "km", "root")
         self.store.put_frame(self.world, "planet-a", "planetary_body", {"x": 1, "y": 0, "z": 0}, "km", "galaxy")
         self.store.put_frame(self.world, "planet-b", "planetary_body", {"x": 2, "y": 0, "z": 0}, "km", "galaxy")
-        self.client = TestClient(app)
+        self.client = TestClient(app, headers={"Authorization": "Bearer " + self.admin_token})
 
     def tearDown(self):
         self.client.close()
         import main
         main.spatial_frame_store = self.previous_store
+        if self.previous_admin_token is None:
+            os.environ.pop("XUANJIE_ADMIN_TOKEN", None)
+        else:
+            os.environ["XUANJIE_ADMIN_TOKEN"] = self.previous_admin_token
         self.temp.cleanup()
 
     def test_batch_relative_transform_api_is_read_only_and_world_scoped(self):
