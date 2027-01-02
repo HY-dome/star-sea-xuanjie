@@ -142,12 +142,43 @@ def compose_hierarchical_position(frames: Any) -> dict[str, Any]:
     }
 
 
+def relative_hierarchical_transform(target: dict, origin: dict) -> dict[str, Any]:
+    """将目标参考系变换到观察参考系的局部坐标系中。"""
+    if not isinstance(target, dict) or not isinstance(origin, dict):
+        raise SpatialHierarchyError("target和origin必须是已合成的参考系坐标对象")
+    target_position = target.get("position_m")
+    origin_position = origin.get("position_m")
+    if not isinstance(target_position, dict) or not isinstance(origin_position, dict):
+        raise SpatialHierarchyError("目标与原点必须包含position_m")
+    delta = {
+        axis: _decimal(target_position.get(axis), f"target.position_m.{axis}")
+        - _decimal(origin_position.get(axis), f"origin.position_m.{axis}")
+        for axis in ("x", "y", "z")
+    }
+    origin_orientation = _quaternion(origin.get("orientation"), "origin.orientation")
+    target_orientation = _quaternion(target.get("orientation"), "target.orientation")
+    inverse_origin = (-origin_orientation[0], -origin_orientation[1], -origin_orientation[2], origin_orientation[3])
+    with localcontext() as context:
+        context.prec = 80
+        relative_position = _rotate_decimal_vector(delta, inverse_origin)
+        relative_orientation = _multiply_quaternions(inverse_origin, target_orientation)
+        return {
+            "coordinate_model": "hierarchical-local-v2",
+            "origin_frame_id": origin.get("leaf_frame_id"),
+            "target_frame_id": target.get("leaf_frame_id"),
+            "base_unit": "m",
+            "precision": "decimal-string",
+            "position_m": {axis: format(value, "f") for axis, value in relative_position.items()},
+            "orientation": {axis: format(Decimal(str(value)), ".15g") for axis, value in zip(("x", "y", "z", "w"), relative_orientation)},
+        }
+
+
 def describe_spatial_hierarchy() -> dict[str, Any]:
     return {
         "model_version": "hierarchical-local-v2",
         "levels": list(LEVELS),
         "supported_units": list(UNIT_TO_METERS),
-        "composition": "四元数姿态：父位置加父姿态旋转后的子局部位置；姿态使用四元数相乘",
+        "composition": "四元数姿态：父位置加父姿态旋转后的子局部位置；姿态使用四元数相乘；支持任意已连接参考系之间的相对变换",
         "numeric_representation": "位置使用十进制字符串，姿态使用归一化四元数",
         "limitations": [
             "当前不包含天体力学积分或相对论修正",
