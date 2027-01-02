@@ -576,12 +576,14 @@ class WorldEventStore:
         for entity_id in sorted(set(saved_state_map) | set(state_map)):
             saved = saved_state_map.get(entity_id)
             current = state_map.get(entity_id)
-            if saved != current:
+            state_differs = (saved[0] if saved else None) != (current[0] if current else None)
+            if state_differs or saved is None or current is None:
                 changed_states.append({
                     "entity_id": entity_id,
                     "snapshot_state_version": saved[1] if saved else None,
                     "current_state_version": current[1] if current else None,
-                    "state_differs": (saved[0] if saved else None) != (current[0] if current else None),
+                    "state_differs": state_differs,
+                    "version_advanced": bool(saved and current and current[1] > saved[1]),
                 })
         return {
             "snapshot_id": snapshot_id,
