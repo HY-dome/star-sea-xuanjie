@@ -194,6 +194,7 @@ class WorldRuleStore:
         rule_id = "RULE-" + uuid.uuid4().hex
         try:
             with self._connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
                 conn.execute("""
                     INSERT INTO world_rule_registry(
                         rule_id,rule_code,name,system,category,description,priority,
@@ -212,6 +213,7 @@ class WorldRuleStore:
                     "INSERT INTO world_rule_audit(rule_id,action,actor,note,created_at) VALUES(?,?,?,?,?)",
                     (rule_id, "CREATE_DRAFT", actor[:128], "规则进入草稿区；尚未执行或发布。", now),
                 )
+                conn.commit()
         except sqlite3.IntegrityError as exc:
             if "rule_code" in str(exc).lower() or "unique" in str(exc).lower():
                 raise RuleConflictError("规则编号已存在") from exc
@@ -317,6 +319,7 @@ class WorldRuleStore:
                 "INSERT INTO world_rule_audit(rule_id,action,actor,note,created_at) VALUES(?,?,?,?,?)",
                 (rule_id, action, actor[:128], note[:4000], now),
             )
+            conn.commit()
         return self.get_rule(rule_id)
 
     def audit_history(self, rule_id: str, limit: int = 100) -> list[dict[str, Any]]:
