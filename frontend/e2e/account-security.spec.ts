@@ -130,6 +130,7 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.mouse.up()
   await expect(page.getByLabel('相机视野加载计数')).toHaveText('相机视野自动加载次数：1')
   await expect(page.getByText(/空间瓦片已加载：本批命中/)).toBeVisible()
+  await page.getByRole('button', { name: '关闭相机视野自动加载' }).click()
   await page.getByRole('button', { name: '卸载已加载空间节点' }).click()
   await expect(page.getByText('已卸载当前空间瓦片节点；场景对象随之释放。')).toBeVisible()
   await expect(page.getByLabel('空间瓦片结果')).toHaveCount(0)
