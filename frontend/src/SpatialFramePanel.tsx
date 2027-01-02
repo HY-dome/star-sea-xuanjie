@@ -239,8 +239,17 @@ export default function SpatialFramePanel({
         '/api/v1/spatial/worlds/' + encodeURIComponent(worldId) + '/frames/' + encodeURIComponent(id) + '/position',
       )
       if (!response.ok) throw new Error('读取合成坐标失败：HTTP ' + response.status)
-      setComposed(await response.json())
-      setStatus('已读取参考系绝对位置：' + id + '（只读）')
+      const absolute = await response.json()
+      if (activeReferenceFrameId && activeReferenceFrameId !== id) {
+        const relativeResponse = await fetch(
+          '/api/v1/spatial/worlds/' + encodeURIComponent(worldId) + '/frames/' +
+          encodeURIComponent(id) + '/relative-position?origin_frame_id=' + encodeURIComponent(activeReferenceFrameId),
+        )
+        if (!relativeResponse.ok) throw new Error('读取相对参考系坐标失败：HTTP ' + relativeResponse.status)
+        absolute.relative_to_active_frame = await relativeResponse.json()
+      }
+      setComposed(absolute)
+      setStatus('已读取参考系绝对位置' + (activeReferenceFrameId ? '及相对当前参考系坐标' : '') + '：' + id + '（只读）')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : '坐标合成失败')
     }
