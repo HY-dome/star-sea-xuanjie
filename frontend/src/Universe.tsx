@@ -70,8 +70,18 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   renderer.domElement.addEventListener('pointerdown',down);window.addEventListener('pointermove',move);window.addEventListener('pointerup',up)
   const wheel=(e:WheelEvent)=>{camera.position.z=THREE.MathUtils.clamp(camera.position.z+e.deltaY*.012,5,45)}
   renderer.domElement.addEventListener('wheel',wheel,{passive:true})
+  const frustum=new THREE.Frustum()
+  const projectionView=new THREE.Matrix4()
   const animate=()=>{raf=requestAnimationFrame(animate);if(state.current.running)time+=.002*state.current.speed
    objects.forEach(o=>{if(o.b.orbit>0)o.pivot.rotation.y=time*o.b.orbit+o.b.phase})
+   camera.updateMatrixWorld()
+   group.updateMatrixWorld(true)
+   projectionView.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+   frustum.setFromProjectionMatrix(projectionView)
+   objects.forEach(o=>{
+    o.lod.update(camera)
+    o.pivot.visible=frustum.intersectsObject(o.mesh)
+   })
    stars.rotation.y+=.00008
    renderer.render(scene,camera);frame++
   };animate()
