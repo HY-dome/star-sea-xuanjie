@@ -21,6 +21,8 @@ const levels = [
   ['city', '城市/局部区域'],
 ] as const
 
+type CameraViewportBounds = { min_x:string; max_x:string; min_y:string; max_y:string; key:string }
+
 type SpatialTileFrame = SpatialFrame & {
   tile_key: string
   position_m: { x: string; y: string; z: string }
@@ -30,10 +32,12 @@ export default function SpatialFramePanel({
   worldId,
   onTilesLoaded,
   onFocusFrame,
+  viewportBounds,
 }: {
   worldId: string
   onTilesLoaded?: (frames: SpatialTileFrame[], tileSizeM: string) => void
   onFocusFrame?: (frameId: string) => void
+  viewportBounds?: CameraViewportBounds
 }) {
   const [frames, setFrames] = useState<SpatialFrame[]>([])
   const [hasMore, setHasMore] = useState(false)
@@ -48,6 +52,7 @@ export default function SpatialFramePanel({
   const [composed, setComposed] = useState<any>(null)
   const [subtree, setSubtree] = useState<{ root_frame_id: string; total: number; items: Array<SpatialFrame & { depth: number }> } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [autoViewportLoading, setAutoViewportLoading] = useState(false)
   const [tileBounds, setTileBounds] = useState({ min_x: '0', max_x: '20000000', min_y: '-1000000', max_y: '1000000', min_z: '-1000000', max_z: '1000000' })
   const [tileSize, setTileSize] = useState('10000000')
   const [tileResult, setTileResult] = useState<{ items: SpatialTileFrame[]; matched_count: number; scan_complete: boolean; has_more: boolean; offset: number; limit: number; candidate_offset: number; next_candidate_offset: number; tile_size_m: string } | null>(null)
@@ -135,14 +140,26 @@ export default function SpatialFramePanel({
     }
   }
 
-  const loadTiles = async (offset = 0, candidateOffset = 0, append = false) => {
+  const loadTiles = async (offset = 0, candidateOffset = 0, append = false, viewport?: CameraViewportBounds) => {
     const parentId = subtree?.root_frame_id || parentFrameId || frames.find(frame => frame.level === 'universe')?.frame_id
     if (!parentId) {
       setStatus('请先创建或选择一个父参考系，再查询其局部空间瓦片。')
       return
     }
+    const spanX=viewport?Math.max(1,Number(viewport.max_x)-Number(viewport.min_x)):0
+    const spanY=viewport?Math.max(1,Number(viewport.max_y)-Number(viewport.min_y)):0
+    const padX=viewport?Math.ceil(spanX*.05):0
+    const padY=viewport?Math.ceil(spanY*.05):0
+    const halfDepth=Math.max(1,Math.ceil(Number(tileSize)/2))
+    const activeBounds=viewport?{
+      min_x:String(Math.floor(Number(viewport.min_x))-padX),
+      max_x:String(Math.ceil(Number(viewport.max_x))+padX),
+      min_y:String(Math.floor(Number(viewport.min_y))-padY),
+      max_y:String(Math.ceil(Number(viewport.max_y))+padY),
+      min_z:String(-halfDepth),max_z:String(halfDepth),
+    }:tileBounds
     const query = new URLSearchParams({
-      ...tileBounds, tile_size_m: tileSize, limit: '100',
+      ...activeBounds, tile_size_m: tileSize, limit: '100',
       offset: String(offset), candidate_offset: String(candidateOffset),
     })
     const cacheKey = worldId + '|' + parentId + '|' + query.toString()
@@ -187,6 +204,11 @@ export default function SpatialFramePanel({
       setStatus(error instanceof Error ? error.message : '空间瓦片加载失败')
     }
   }
+
+  useEffect(() => {
+    if (!autoViewportLoading || !viewportBounds) return
+    void loadTiles(0, 0, false, viewportBounds)
+  }, [autoViewportLoading, viewportBounds?.key, worldId])
 
   const inspectFrame = async (id: string) => {
     onFocusFrame?.(id)
@@ -256,6 +278,10 @@ export default function SpatialFramePanel({
           <input aria-label="瓦片尺寸" value={tileSize} onChange={event => setTileSize(event.target.value)} />
         </label>
         <button className="outline-btn" onClick={() => void loadTiles(0)}>加载空间瓦片</button>
+        <button className="outline-btn" aria-pressed={autoViewportLoading}
+          onClick={() => setAutoViewportLoading(value => !value)}>
+          {autoViewportLoading ? '关闭相机视野自动加载' : '开启相机视野自动加载'}
+        </button>
       </div>
       {tileResult && <div aria-label="空间瓦片结果" style={{ marginTop: 8 }}>
         <div>命中 {tileResult.matched_count} 个节点 · 已扫描完整：{tileResult.scan_complete ? '是' : '否'}</div>
