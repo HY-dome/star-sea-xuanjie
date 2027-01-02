@@ -1,6 +1,7 @@
 import unittest
 from spatial_hierarchy import (
     SpatialHierarchyError, compose_hierarchical_position, describe_spatial_hierarchy,
+    relative_hierarchical_transform,
 )
 
 
@@ -45,6 +46,25 @@ class SpatialHierarchyTests(unittest.TestCase):
         self.assertAlmostEqual(float(result["position_m"]["y"]), 2000.0, places=8)
         self.assertAlmostEqual(float(result["orientation"]["z"]), half, places=12)
         self.assertEqual(result["coordinate_model"], "hierarchical-local-v2")
+
+    def test_relative_transform_uses_origin_inverse_orientation(self):
+        half = 0.7071067811865476
+        origin = compose_hierarchical_position([
+            {"id": "root", "level": "universe", "parent_id": None,
+             "position": {"x": "100", "y": "0", "z": "0"},
+             "orientation": {"x": 0, "y": 0, "z": half, "w": half}},
+        ])
+        target = compose_hierarchical_position([
+            {"id": "root", "level": "universe", "parent_id": None,
+             "position": {"x": "100", "y": "0", "z": "0"},
+             "orientation": {"x": 0, "y": 0, "z": half, "w": half}},
+            {"id": "galaxy", "level": "galaxy", "parent_id": "root", "unit": "m",
+             "position": {"x": "200", "y": "0", "z": "0"}},
+        ])
+        relative = relative_hierarchical_transform(target, origin)
+        self.assertEqual(relative["position_m"]["x"], "200.000000000000000")
+        self.assertAlmostEqual(float(relative["position_m"]["y"]), 0.0, places=8)
+        self.assertAlmostEqual(float(relative["orientation"]["w"]), 1.0, places=12)
 
     def test_rejects_non_unit_quaternion(self):
         base = {"id": "root", "level": "universe", "parent_id": None,
