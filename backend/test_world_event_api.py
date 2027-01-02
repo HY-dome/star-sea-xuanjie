@@ -236,6 +236,51 @@ class WorldEventApiTests(unittest.TestCase):
         self.assertEqual(state["state"]["resources"]["spirit_stone"], 38)
         self.assertEqual(state["state_version"], 2)
 
+    def test_authenticated_websocket_receives_entity_state_updates(self):
+        account = main.auth_store.create_initial_admin(
+            "ws.integration", "Strong-WebSocket-Password-2027"
+        )
+        session_token, _, _ = main.auth_store.login(
+            "ws.integration", "Strong-WebSocket-Password-2027", source_ip="ws-test-client"
+        )
+        session_client = TestClient(
+            main.app,
+            headers={"Authorization": f"Bearer {session_token}"},
+        )
+        try:
+            ticket_response = session_client.post("/api/auth/ws-ticket")
+            self.assertEqual(ticket_response.status_code, 200, ticket_response.text)
+            ticket = ticket_response.json()["ticket"]
+
+            with session_client.websocket_connect(
+                f"/api/v1/simulation/stream?world_id={self.world_id}&ticket={ticket}"
+            ) as socket:
+                submitted = session_client.post(
+                    "/api/v1/simulation/events",
+                    json={
+                        "world_id": self.world_id,
+                        "entity_id": self.entity_id,
+                        "event_type": "STATE_PATCH",
+                        "payload": {"patch": {"population": 456}},
+                        "idempotency_key": "websocket-event-001",
+                        "expected_state_version": 0,
+                    },
+                )
+                self.assertEqual(submitted.status_code, 200, submitted.text)
+                event_id = submitted.json()["event_id"]
+                executed = session_client.post(
+                    f"/api/v1/simulation/events/{event_id}/execute"
+                )
+                self.assertEqual(executed.status_code, 200, executed.text)
+                message = socket.receive_json()
+                self.assertEqual(message["message_type"], "ENTITY_STATE_UPDATED")
+                self.assertEqual(message["world_id"], self.world_id)
+                self.assertEqual(message["entity_id"], self.entity_id)
+                self.assertEqual(message["state_version"], 1)
+                self.assertEqual(message["payload"]["state"]["population"], 456)
+        finally:
+            session_client.close()
+
     def test_http_snapshot_create_inspect_and_idempotent_restore(self):
         initial = self.client.post(
             "/api/v1/simulation/events",
