@@ -121,6 +121,20 @@ class WorldEventStoreTests(unittest.TestCase):
                 {"resource_key": "spirit_stone", "delta": float("nan")}, "bad-resource",
             )
 
+    def test_resource_delta_rejects_malformed_existing_resource_map(self):
+        seed = self.submit(key="malformed-resource-state", patch={"resources": "not-an-object"})
+        self.store.execute_event(seed["event_id"])
+        event = self.store.submit_event(
+            "XH-TEST-UNIVERSE-001", "XH-TEST-PLANET-001", "RESOURCE_DELTA",
+            {"resource_key": "spirit_stone", "delta": 5}, "malformed-resource-delta", 1,
+        )
+        result = self.store.execute_event(event["event_id"])
+        self.assertEqual(result["status"], "REJECTED")
+        self.assertIn("资源余额表", result["error_message"])
+        state = self.store.get_entity_state("XH-TEST-UNIVERSE-001", "XH-TEST-PLANET-001")
+        self.assertEqual(state["state"]["resources"], "not-an-object")
+        self.assertEqual(state["state_version"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
