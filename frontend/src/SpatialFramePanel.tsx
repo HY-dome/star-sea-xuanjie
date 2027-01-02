@@ -29,9 +29,11 @@ type SpatialTileFrame = SpatialFrame & {
 export default function SpatialFramePanel({
   worldId,
   onTilesLoaded,
+  onFocusFrame,
 }: {
   worldId: string
   onTilesLoaded?: (frames: SpatialTileFrame[], tileSizeM: string) => void
+  onFocusFrame?: (frameId: string) => void
 }) {
   const [frames, setFrames] = useState<SpatialFrame[]>([])
   const [hasMore, setHasMore] = useState(false)
@@ -187,6 +189,7 @@ export default function SpatialFramePanel({
   }
 
   const inspectFrame = async (id: string) => {
+    onFocusFrame?.(id)
     try {
       const response = await fetch(
         '/api/v1/spatial/worlds/' + encodeURIComponent(worldId) + '/frames/' + encodeURIComponent(id) + '/position',
