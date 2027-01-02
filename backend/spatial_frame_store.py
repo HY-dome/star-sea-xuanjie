@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from decimal import Decimal, InvalidOperation, ROUND_FLOOR
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -262,6 +263,93 @@ class SpatialFrameStore:
             "root_frame_id": frame_id, "max_depth": max_depth, "items": items,
             "total": total, "limit": limit, "offset": offset,
             "has_more": offset + len(items) < total,
+        }
+
+    def query_child_tiles(self, world_id: str, parent_frame_id: str,
+                          bounds_m: dict, tile_size_m: str = "1000000",
+                          limit: int = 100, offset: int = 0,
+                          max_candidates: int = 10000) -> dict:
+        """在父参考系局部米制坐标中查询有界子节点，并计算确定性空间瓦片键。"""
+        world_id, parent_frame_id = self._validate_identity(world_id, parent_frame_id)
+        if not isinstance(bounds_m, dict):
+            raise SpatialFrameError("bounds_m必须是包含六个边界值的对象")
+        try:
+            bounds = {}
+            for axis in ("x", "y", "z"):
+                low = Decimal(str(bounds_m.get("min_" + axis)))
+                high = Decimal(str(bounds_m.get("max_" + axis)))
+                if not low.is_finite() or not high.is_finite() or low > high:
+                    raise SpatialFrameError("空间区域边界必须是有限十进制数且最小值不大于最大值")
+                bounds[axis] = (low, high)
+            tile_size = Decimal(str(tile_size_m))
+            if not tile_size.is_finite() or tile_size <= 0:
+                raise SpatialFrameError("tile_size_m必须是正的有限十进制数")
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            if isinstance(exc, SpatialFrameError):
+                raise
+            raise SpatialFrameError("空间区域边界或瓦片尺寸不是有效十进制数") from exc
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise SpatialFrameError("limit必须是1至500之间的整数")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise SpatialFrameError("offset必须是非负整数")
+        if isinstance(max_candidates, bool) or not isinstance(max_candidates, int) or not 1 <= max_candidates <= 10000:
+            raise SpatialFrameError("max_candidates必须是1至10000之间的整数")
+
+        with self._connect() as conn:
+            parent = conn.execute(
+                "SELECT frame_id FROM spatial_reference_frames WHERE world_id=? AND frame_id=?",
+                (world_id, parent_frame_id),
+            ).fetchone()
+            if parent is None:
+                raise SpatialFrameError("父参考系不存在或不属于当前世界")
+            total_children = conn.execute(
+                "SELECT COUNT(*) AS total FROM spatial_reference_frames WHERE world_id=? AND parent_frame_id=?",
+                (world_id, parent_frame_id),
+            ).fetchone()["total"]
+            rows = conn.execute(
+                "SELECT * FROM spatial_reference_frames WHERE world_id=? AND parent_frame_id=? "
+                "ORDER BY frame_id LIMIT ?",
+                (world_id, parent_frame_id, max_candidates + 1),
+            ).fetchall()
+
+        scan_complete = len(rows) <= max_candidates
+        rows = rows[:max_candidates]
+        matches = []
+        for row in rows:
+            item = self._public(row)
+            unit_factor = UNIT_TO_METERS[item["unit"]]
+            position_m = {
+                axis: Decimal(str(item["position"][axis])) * unit_factor
+                for axis in ("x", "y", "z")
+            }
+            if not all(
+                bounds[axis][0] <= position_m[axis] <= bounds[axis][1]
+                for axis in ("x", "y", "z")
+            ):
+                continue
+            tile_coords = {
+                axis: int((position_m[axis] / tile_size).to_integral_value(rounding=ROUND_FLOOR))
+                for axis in ("x", "y", "z")
+            }
+            item["position_m"] = {axis: format(position_m[axis], "f") for axis in ("x", "y", "z")}
+            item["tile_key"] = parent_frame_id + "/" + "/".join(
+                str(tile_coords[axis]) for axis in ("x", "y", "z")
+            )
+            item["tile_coordinates"] = tile_coords
+            matches.append(item)
+        matches.sort(key=lambda item: (item["tile_key"], item["frame_id"]))
+        items = matches[offset:offset + limit]
+        return {
+            "world_id": world_id, "parent_frame_id": parent_frame_id,
+            "coordinate_space": "parent-local-meters",
+            "tile_model": "decimal-grid-v1", "tile_size_m": format(tile_size, "f"),
+            "bounds_m": {key: format(value, "f") for axis in ("x", "y", "z")
+                         for key, value in (("min_" + axis, bounds[axis][0]), ("max_" + axis, bounds[axis][1]))},
+            "items": items, "total_children": total_children,
+            "scanned_children": len(rows), "matched_count": len(matches),
+            "limit": limit, "offset": offset,
+            "scan_complete": scan_complete,
+            "has_more": offset + len(items) < len(matches) or not scan_complete,
         }
 
     def compose_position(self, world_id: str, frame_id: str) -> dict:
