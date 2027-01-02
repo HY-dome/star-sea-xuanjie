@@ -1136,6 +1136,31 @@ def get_spatial_reference_frame_subtree(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@app.get("/api/v1/spatial/worlds/{world_id}/frames/{frame_id}/tiles")
+def query_spatial_child_tiles(
+    world_id: str,
+    frame_id: str,
+    min_x: str = Query(..., min_length=1, max_length=100),
+    max_x: str = Query(..., min_length=1, max_length=100),
+    min_y: str = Query(..., min_length=1, max_length=100),
+    max_y: str = Query(..., min_length=1, max_length=100),
+    min_z: str = Query(..., min_length=1, max_length=100),
+    max_z: str = Query(..., min_length=1, max_length=100),
+    tile_size_m: str = Query(default="1000000", min_length=1, max_length=100),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
+    try:
+        return spatial_frame_store.query_child_tiles(
+            world_id, frame_id,
+            {"min_x": min_x, "max_x": max_x, "min_y": min_y,
+             "max_y": max_y, "min_z": min_z, "max_z": max_z},
+            tile_size_m, limit, offset,
+        )
+    except SpatialFrameError as exc:
+        raise HTTPException(status_code=404 if "不存在" in str(exc) else 422, detail=str(exc)) from exc
+
+
 @app.get("/api/v1/spatial/worlds/{world_id}/frames/{frame_id}/position")
 def get_spatial_reference_frame_position(world_id: str, frame_id: str):
     try:
