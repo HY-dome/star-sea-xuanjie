@@ -207,6 +207,7 @@ export default function SpatialFramePanel({
 
   useEffect(() => {
     if (!autoViewportLoading || !viewportBounds) return
+    setStatus('相机视野已更新，正在自动加载对应空间瓦片…')
     void loadTiles(0, 0, false, viewportBounds)
   }, [autoViewportLoading, viewportBounds?.key, worldId])
 
@@ -283,6 +284,12 @@ export default function SpatialFramePanel({
           {autoViewportLoading ? '关闭相机视野自动加载' : '开启相机视野自动加载'}
         </button>
       </div>
+      {tileResult && <button className="outline-btn" style={{ marginTop: 8 }} onClick={() => {
+        tileAbort.current?.abort()
+        setTileResult(null)
+        onTilesLoaded?.([], tileSize)
+        setStatus('已卸载当前空间瓦片节点；场景对象随之释放。')
+      }}>卸载已加载空间节点</button>}
       {tileResult && <div aria-label="空间瓦片结果" style={{ marginTop: 8 }}>
         <div>命中 {tileResult.matched_count} 个节点 · 已扫描完整：{tileResult.scan_complete ? '是' : '否'}</div>
         {tileResult.items.map(item => <div key={item.frame_id} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 5 }}>
