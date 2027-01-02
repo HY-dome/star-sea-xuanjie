@@ -22,6 +22,7 @@ from world_time_control import WorldClockStore, WorldClockError
 from spatial_frame_store import SpatialFrameStore, SpatialFrameError
 
 from content_ingest import ContentStore, inspect_content, load_manifest, validate_manifest
+from world_rule_registry import WorldRuleStore, RuleValidationError, RuleConflictError, RuleNotFoundError
 
 app = FastAPI(title="星海玄界服务接口", description="星海玄界数字宇宙应用后端服务", version="0.2.28")
 cors_origins = [origin.strip() for origin in os.getenv(
@@ -126,6 +127,7 @@ auth_store = AccountAuthStore(DB_PATH)
 world_event_store = WorldEventStore(DB_PATH)
 world_clock_store = WorldClockStore(DB_PATH)
 spatial_frame_store = SpatialFrameStore(DB_PATH)
+world_rule_store = WorldRuleStore(DB_PATH)
 
 
 class SimulationSocketHub:
@@ -1205,3 +1207,110 @@ def get_spatial_relative_reference_frame_positions(
 def get_spatial_schema_status():
     return spatial_frame_store.schema_status()
 
+
+class WorldRuleCreateRequest(BaseModel):
+    rule_code: str = Field(min_length=3, max_length=64)
+    name: str = Field(min_length=1, max_length=160)
+    system: str = Field(pattern="^(REAL|XUANJIE|HYBRID)$")
+    category: str = Field(min_length=1, max_length=64)
+    description: str = Field(default="", max_length=8000)
+    priority: int = Field(default=100, ge=0, le=1000)
+    scope: dict = Field(default_factory=dict)
+    parameters: dict = Field(default_factory=dict)
+    cost: dict = Field(default_factory=dict)
+    effect: dict = Field(default_factory=dict)
+    bridge: dict | None = None
+    source_reference: str = Field(default="", max_length=2048)
+    evidence_status: str = Field(default="P-PENDING", max_length=32)
+
+
+class WorldRuleTransitionRequest(BaseModel):
+    action: str = Field(pattern="^(SUBMIT|APPROVE|REJECT|PUBLISH|RETIRE)$")
+    note: str = Field(default="", max_length=4000)
+
+
+def _world_rule_actor(authorization: str) -> str:
+    supplied = _bearer_value(authorization)
+    account = auth_store.resolve_session(supplied) if supplied else None
+    if account:
+        return account["username"]
+    return "LEGACY_ADMIN"
+
+
+@app.post("/api/v1/world/rules")
+def create_world_rule(
+    request: WorldRuleCreateRequest,
+    authorization: str = Header(default="", alias="Authorization"),
+):
+    try:
+        item = world_rule_store.create_rule(request.model_dump(), actor=_world_rule_actor(authorization))
+        return {**item, "canon_write_allowed": False,
+                "message": "规则已进入草稿区；当前仅登记与校验，不会执行或写入正式世界档案。"}
+    except RuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/rules")
+def list_world_rules(
+    system: str | None = Query(default=None, max_length=16),
+    lifecycle_status: str | None = Query(default=None, max_length=16),
+    category: str | None = Query(default=None, max_length=64),
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    try:
+        return {**world_rule_store.list_rules(system, lifecycle_status, category, limit, offset),
+                "canon_write_allowed": False}
+    except RuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/rules/{rule_id}")
+def get_world_rule(rule_id: str):
+    item = world_rule_store.get_rule(rule_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="规则不存在")
+    return {**item, "canon_write_allowed": False}
+
+
+@app.get("/api/v1/world/rules/{rule_id}/conflicts")
+def get_world_rule_conflicts(rule_id: str):
+    try:
+        return {"rule_id": rule_id, "items": world_rule_store.find_conflicts(rule_id),
+                "canon_write_allowed": False,
+                "note": "当前检测同体系、同类别、同作用范围、同优先级的精确冲突；不等同于完整语义冲突分析。"}
+    except RuleNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/rules/{rule_id}/audit")
+def get_world_rule_audit(rule_id: str, limit: int = Query(default=100, ge=1, le=500)):
+    try:
+        return {"items": world_rule_store.audit_history(rule_id, limit), "canon_write_allowed": False}
+    except RuleNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/world/rules/{rule_id}/transition")
+def transition_world_rule(
+    rule_id: str,
+    request: WorldRuleTransitionRequest,
+    authorization: str = Header(default="", alias="Authorization"),
+):
+    _require_admin_token(authorization)
+    try:
+        item = world_rule_store.transition(
+            rule_id, request.action, actor=_world_rule_actor(authorization), note=request.note,
+        )
+        return {**item, "canon_write_allowed": False,
+                "message": "规则审核状态已更新；本接口不执行规则，也不修改正式世界状态。"}
+    except RuleNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
