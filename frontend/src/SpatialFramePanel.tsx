@@ -146,14 +146,12 @@ export default function SpatialFramePanel({
     const cacheKey = worldId + '|' + parentId + '|' + query.toString()
     const cached = tileCache.current.get(cacheKey)
     if (cached && Date.now() - cached.at < 30000) {
-      setTileResult(current => {
-        const next = append && current
-          ? { ...cached.data, items: [...current.items, ...cached.data.items],
-              matched_count: current.candidate_offset === cached.data.candidate_offset ? cached.data.matched_count : current.matched_count + cached.data.matched_count }
-          : cached.data
-        onTilesLoaded?.(next.items, next.tile_size_m)
-        return next
-      })
+      const next = append && tileResult
+        ? { ...cached.data, items: [...tileResult.items, ...cached.data.items],
+            matched_count: tileResult.candidate_offset === cached.data.candidate_offset ? cached.data.matched_count : tileResult.matched_count + cached.data.matched_count }
+        : cached.data
+      setTileResult(next)
+      onTilesLoaded?.(next.items, next.tile_size_m)
       setStatus('已从30秒缓存读取空间瓦片：' + cached.data.items.length + ' 个')
       return
     }
@@ -175,14 +173,12 @@ export default function SpatialFramePanel({
         if (oldest === undefined) break
         tileCache.current.delete(oldest)
       }
-      setTileResult(current => {
-        const next = append && current
-          ? { ...data, items: [...current.items, ...data.items],
-              matched_count: current.candidate_offset === data.candidate_offset ? data.matched_count : current.matched_count + data.matched_count }
-          : data
-        onTilesLoaded?.(next.items, next.tile_size_m)
-        return next
-      })
+      const next = append && tileResult
+        ? { ...data, items: [...tileResult.items, ...data.items],
+            matched_count: tileResult.candidate_offset === data.candidate_offset ? data.matched_count : tileResult.matched_count + data.matched_count }
+        : data
+      setTileResult(next)
+      onTilesLoaded?.(next.items, next.tile_size_m)
       setStatus('空间瓦片已加载：本批命中 ' + data.matched_count + ' 个子参考系')
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') return
