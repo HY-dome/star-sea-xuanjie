@@ -114,6 +114,9 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await expect(tilePanel.getByText(new RegExp(spatialChild))).toBeVisible()
   await expect(tilePanel.getByText(/tile-root|XH-TEST-FRAME-E2E-ROOT/)).toBeVisible()
   await expect(page.getByText(/当前已载入 1 个空间节点/)).toBeVisible()
+  await tilePanel.getByRole('button', { name: '定位坐标' }).first().click()
+  await expect(page.getByText(new RegExp('已定位 ' + spatialChild))).toBeVisible()
+  await expect(page.getByLabel('三维场景性能监测')).toBeVisible()
   const spatialChild2 = 'XH-TEST-FRAME-E2E-GALAXY-2'
   await page.getByLabel('参考系ID').fill(spatialChild2)
   await page.getByLabel('父参考系').selectOption(spatialRoot)
