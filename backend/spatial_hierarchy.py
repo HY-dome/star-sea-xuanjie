@@ -91,6 +91,7 @@ def compose_hierarchical_position(frames: Any) -> dict[str, Any]:
     total = {axis: Decimal("0") for axis in ("x", "y", "z")}
     world_orientation = IDENTITY
     previous_id = None
+    root_frame_id = None
     previous_level_index = -1
     seen_ids = set()
     with localcontext() as context:
@@ -109,6 +110,7 @@ def compose_hierarchical_position(frames: Any) -> dict[str, Any]:
             if level_index <= previous_level_index:
                 raise SpatialHierarchyError("空间层级必须从大尺度到小尺度严格递进")
             if index == 0:
+                root_frame_id = frame_id
                 if frame.get("parent_id") is not None:
                     raise SpatialHierarchyError("最外层参考系的parent_id必须为空")
             elif frame.get("parent_id") != previous_id:
@@ -135,6 +137,7 @@ def compose_hierarchical_position(frames: Any) -> dict[str, Any]:
         "base_unit": "m",
         "precision": "decimal-string",
         "frame_count": len(frames),
+        "root_frame_id": root_frame_id,
         "leaf_frame_id": previous_id,
         "position_m": {axis: format(value, "f") for axis, value in total.items()},
         "orientation": {axis: format(Decimal(str(value)), ".15g") for axis, value in zip(("x", "y", "z", "w"), world_orientation)},
@@ -146,6 +149,8 @@ def relative_hierarchical_transform(target: dict, origin: dict) -> dict[str, Any
     """将目标参考系变换到观察参考系的局部坐标系中。"""
     if not isinstance(target, dict) or not isinstance(origin, dict):
         raise SpatialHierarchyError("target和origin必须是已合成的参考系坐标对象")
+    if target.get("root_frame_id") != origin.get("root_frame_id"):
+        raise SpatialHierarchyError("目标与观察参考系必须属于同一根参考系坐标树")
     target_position = target.get("position_m")
     origin_position = origin.get("position_m")
     if not isinstance(target_position, dict) or not isinstance(origin_position, dict):
