@@ -107,7 +107,7 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.getByRole('button', { name: '读取子树 ' + spatialRoot }).click()
   const subtreePanel = page.getByLabel('空间子树视图')
   await expect(subtreePanel.getByText(new RegExp(spatialChild))).toBeVisible()
-  await page.getByRole('button', { name: new RegExp(spatialChild) }).click()
+  await page.getByRole('button', { name: spatialChild + ' · 星系' }).click()
   await expect(page.getByText(/"precision": "decimal-string"/)).toBeVisible()
   const spatialPosition = await page.locator('pre').filter({ hasText: 'position_m' }).textContent()
   expect(spatialPosition).toContain('18921460945161600')
