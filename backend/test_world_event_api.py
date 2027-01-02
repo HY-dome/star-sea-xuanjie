@@ -658,5 +658,41 @@ class WorldEventApiTests(unittest.TestCase):
         )
         self.assertEqual(missing_parent.status_code, 422)
 
+
+    def test_spatial_tile_query_api_filters_decimal_region(self):
+        root = self.client.put(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames/tile-root",
+            json={"level": "universe", "unit": "m", "position": {"x": "0", "y": "0", "z": "0"}},
+        )
+        self.assertEqual(root.status_code, 200, root.text)
+        for frame_id, x, unit in (("near", "1500", "m"), ("near-km", "1.5", "km"), ("far", "9000000", "m")):
+            response = self.client.put(
+                f"/api/v1/spatial/worlds/{self.world_id}/frames/{frame_id}",
+                json={"level": "galaxy", "parent_frame_id": "tile-root", "unit": unit,
+                      "position": {"x": x, "y": "0", "z": "0"}},
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+        query = self.client.get(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames/tile-root/tiles",
+            params={"min_x": "0", "max_x": "2000", "min_y": "-1", "max_y": "1",
+                    "min_z": "-1", "max_z": "1", "tile_size_m": "1000"},
+        )
+        self.assertEqual(query.status_code, 200, query.text)
+        payload = query.json()
+        self.assertEqual(payload["coordinate_space"], "parent-local-meters")
+        self.assertEqual(payload["matched_count"], 2)
+        self.assertEqual({item["frame_id"] for item in payload["items"]}, {"near", "near-km"})
+        self.assertEqual({item["tile_key"] for item in payload["items"]}, {"tile-root/1/0/0"})
+        missing = self.client.get(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames/not-found/tiles",
+            params={"min_x": 0, "max_x": 1, "min_y": 0, "max_y": 1, "min_z": 0, "max_z": 1},
+        )
+        self.assertEqual(missing.status_code, 404)
+        invalid = self.client.get(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames/tile-root/tiles",
+            params={"min_x": "2", "max_x": "1", "min_y": 0, "max_y": 1, "min_z": 0, "max_z": 1},
+        )
+        self.assertEqual(invalid.status_code, 422)
+
 if __name__ == "__main__":
     unittest.main()
