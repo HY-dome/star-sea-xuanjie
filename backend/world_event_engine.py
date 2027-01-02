@@ -1,7 +1,8 @@
-"""事务化世界事件执行器（首版仅支持受控的实体状态补丁）。"""
+"""事务化世界事件执行器（状态补丁与资源增减事件）。"""
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -38,7 +39,7 @@ def _json_object(value: Any, field: str) -> str:
 class WorldEventStore:
     """将事件状态、实体状态和状态版本写入同一SQLite事务。"""
 
-    ALLOWED_EVENT_TYPES = {"STATE_PATCH"}
+    ALLOWED_EVENT_TYPES = {"STATE_PATCH", "RESOURCE_DELTA"}
     PROTECTED_STATE_KEYS = {"id", "world_id", "entity_id", "version", "state_version"}
 
     def __init__(self, db_path: str | Path):
@@ -123,14 +124,24 @@ class WorldEventStore:
         if not idempotency_key or len(idempotency_key) > 200:
             raise EventValidationError("idempotency_key不能为空且不能超过200个字符")
         if event_type not in self.ALLOWED_EVENT_TYPES:
-            raise EventValidationError("当前首版仅支持STATE_PATCH事件")
+            raise EventValidationError("不支持的事件类型")
         if expected_state_version is not None and expected_state_version < 0:
             raise EventValidationError("expected_state_version不能小于0")
-        if not isinstance(payload, dict) or not isinstance(payload.get("patch"), dict):
-            raise EventValidationError("STATE_PATCH事件必须提供patch对象")
-        forbidden = self.PROTECTED_STATE_KEYS.intersection(payload["patch"])
-        if forbidden:
-            raise EventValidationError("状态补丁不能修改身份或版本字段：" + ",".join(sorted(forbidden)))
+        if not isinstance(payload, dict):
+            raise EventValidationError("payload必须是JSON对象")
+        if event_type == "STATE_PATCH":
+            if not isinstance(payload.get("patch"), dict):
+                raise EventValidationError("STATE_PATCH事件必须提供patch对象")
+            forbidden = self.PROTECTED_STATE_KEYS.intersection(payload["patch"])
+            if forbidden:
+                raise EventValidationError("状态补丁不能修改身份或版本字段：" + ",".join(sorted(forbidden)))
+        elif event_type == "RESOURCE_DELTA":
+            resource_key = payload.get("resource_key")
+            delta = payload.get("delta")
+            if not isinstance(resource_key, str) or not resource_key.strip() or len(resource_key) > 128:
+                raise EventValidationError("RESOURCE_DELTA必须提供有效resource_key")
+            if isinstance(delta, bool) or not isinstance(delta, (int, float)) or not math.isfinite(delta) or delta == 0:
+                raise EventValidationError("RESOURCE_DELTA的delta必须是有限且非零的数值")
         payload_json = _json_object(payload, "payload")
         now = _now()
         event_id = str(uuid.uuid4())
@@ -206,7 +217,28 @@ class WorldEventStore:
 
             payload = json.loads(event["payload_json"])
             new_state = dict(old_state)
-            new_state.update(payload["patch"])
+            if event["event_type"] == "STATE_PATCH":
+                new_state.update(payload["patch"])
+            elif event["event_type"] == "RESOURCE_DELTA":
+                resource_key = payload["resource_key"]
+                resources = dict(new_state.get("resources", {}))
+                current = resources.get(resource_key, 0)
+                if isinstance(current, bool) or not isinstance(current, (int, float)) or not math.isfinite(current) or current < 0:
+                    raise EventValidationError("实体现有资源余额无效")
+                updated_balance = current + payload["delta"]
+                if updated_balance < 0:
+                    message = f"资源余额不足：{resource_key}"
+                    conn.execute(
+                        "UPDATE world_event_queue SET status='REJECTED',error_message=?,updated_at=? WHERE event_id=?",
+                        (message, now, event_id),
+                    )
+                    conn.commit()
+                    rejected = conn.execute(
+                        "SELECT * FROM world_event_queue WHERE event_id=?", (event_id,)
+                    ).fetchone()
+                    return {**self._public(rejected), "already_executed": False}
+                resources[resource_key] = updated_balance
+                new_state["resources"] = resources
             new_version = old_version + 1
             state_json = _json_object(new_state, "resulting_state")
             conn.execute(
