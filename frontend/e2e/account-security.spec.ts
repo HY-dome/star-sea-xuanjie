@@ -86,6 +86,28 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.getByRole('button', { name: '宇宙总览' }).click()
   await page.getByRole('button', { name: '载入测试宇宙' }).click()
   await expect(page.getByText(/实时状态流已连接/)).toBeVisible()
+
+  // 专项验收浏览器空间参考系面板：真实保存父子节点并读取叶节点的高精度绝对坐标。
+  const spatialRoot = 'XH-TEST-FRAME-E2E-ROOT'
+  const spatialChild = 'XH-TEST-FRAME-E2E-GALAXY'
+  await expect(page.getByText(/多尺度空间参考系目录/)).toBeVisible()
+  await page.getByLabel('参考系ID').fill(spatialRoot)
+  await page.getByLabel('空间层级').selectOption('universe')
+  await page.getByLabel('物理单位').selectOption('pc')
+  await page.getByLabel('x坐标').fill('100000000000000000000')
+  await page.getByRole('button', { name: '保存参考系' }).click()
+  await expect(page.getByText(new RegExp('参考系已保存：' + spatialRoot))).toBeVisible()
+  await page.getByLabel('参考系ID').fill(spatialChild)
+  await page.getByLabel('父参考系').selectOption(spatialRoot)
+  await page.getByLabel('空间层级').selectOption('galaxy')
+  await page.getByLabel('物理单位').selectOption('ly')
+  await page.getByLabel('x坐标').fill('2')
+  await page.getByRole('button', { name: '保存参考系' }).click()
+  await expect(page.getByText(new RegExp('参考系已保存：' + spatialChild))).toBeVisible()
+  await page.getByRole('button', { name: new RegExp(spatialChild) }).click()
+  await expect(page.getByText(/"precision": "decimal-string"/)).toBeVisible()
+  const spatialPosition = await page.locator('pre').filter({ hasText: 'position_m' }).textContent()
+  expect(spatialPosition).toContain('18921460945161600')
   await page.getByRole('button', { name: '推进周期 1' }).click()
   await expect(page.getByText(/模拟周期 1 已完成/)).toBeVisible()
   await page.getByRole('button', { name: '保存完整快照' }).click()
