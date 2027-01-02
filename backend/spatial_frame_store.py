@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Any
 
-from spatial_hierarchy import LEVELS, UNIT_TO_METERS, compose_hierarchical_position
+from spatial_hierarchy import LEVELS, UNIT_TO_METERS, compose_hierarchical_position, relative_hierarchical_transform
 
 
 class SpatialFrameError(ValueError):
@@ -396,6 +396,19 @@ class SpatialFrameStore:
         chain.reverse()
         try:
             result = compose_hierarchical_position(chain)
+        except ValueError as exc:
+            raise SpatialFrameError(str(exc)) from exc
+        result["world_id"] = world_id
+        return result
+
+    def compose_relative_position(self, world_id: str, frame_id: str, origin_frame_id: str) -> dict:
+        """返回目标参考系相对于指定观察参考系的局部位置与姿态。"""
+        world_id, frame_id = self._validate_identity(world_id, frame_id)
+        world_id, origin_frame_id = self._validate_identity(world_id, origin_frame_id)
+        target = self.compose_position(world_id, frame_id)
+        origin = self.compose_position(world_id, origin_frame_id)
+        try:
+            result = relative_hierarchical_transform(target, origin)
         except ValueError as exc:
             raise SpatialFrameError(str(exc)) from exc
         result["world_id"] = world_id
