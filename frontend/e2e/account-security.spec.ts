@@ -150,6 +150,12 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   const spatialPosition = await page.locator('pre').filter({ hasText: 'position_m' }).textContent()
   expect(spatialPosition).toContain('18921460945161600')
   expect(spatialPosition).toContain('0.707106781186548')
+  const relativeGalaxyResponse = await request.get(
+    '/api/v1/spatial/worlds/XH-TEST-UNIVERSE-001/frames/' + spatialChild +
+    '/relative-position?origin_frame_id=' + spatialRoot,
+  )
+  expect(relativeGalaxyResponse.status()).toBe(200)
+  expect((await relativeGalaxyResponse.json()).position_m.x).toBe('18921460945161600')
   const spatialPlanet = 'XH-TEST-FRAME-E2E-PLANET'
   await page.getByLabel('参考系ID').fill(spatialPlanet)
   await page.getByLabel('父参考系').selectOption(spatialChild)
@@ -158,6 +164,12 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   await page.getByLabel('x坐标').fill('1')
   await page.getByRole('button', { name: '保存参考系' }).click()
   await expect(page.getByText(new RegExp('参考系已保存：' + spatialPlanet))).toBeVisible()
+  const relativePlanetResponse = await request.get(
+    '/api/v1/spatial/worlds/XH-TEST-UNIVERSE-001/frames/' + spatialPlanet +
+    '/relative-position?origin_frame_id=' + spatialChild,
+  )
+  expect(relativePlanetResponse.status()).toBe(200)
+  expect(Number((await relativePlanetResponse.json()).position_m.x)).toBeCloseTo(1000, 8)
   await page.getByRole('button', { name: '进入参考系 ' + spatialChild, exact: true }).click()
   await expect(page.getByText(new RegExp('当前观察参考系 ' + spatialChild))).toBeVisible()
   await expect(page.getByText(/当前已载入 1 个空间节点/)).toBeVisible()
