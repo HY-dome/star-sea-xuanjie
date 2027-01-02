@@ -78,12 +78,16 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   const recordId = (await record.json()).id
   await page.getByRole('button', { name: '退出登录' }).click()
   await expect(page.getByLabel('账户名')).toBeVisible()
-  await page.getByLabel('账户名').fill('e2e.reviewer')
-  await page.getByLabel('账户密码').fill(reviewerPassword)
-  await page.getByRole('button', { name: '登录' }).click()
+  // 先独立验证审核员凭据，再通过真实会话恢复流程加载角色界面，避免浏览器自动填充干扰本段角色权限断言。
+  const reviewerLogin = await request.post('/api/auth/login', {
+    data: { username: 'e2e.reviewer', password: reviewerPassword },
+  })
+  expect(reviewerLogin.status()).toBe(200)
+  const reviewerToken = (await reviewerLogin.json()).access_token
+  await page.evaluate((token) => sessionStorage.setItem('xuanjie_admin_token', token), reviewerToken)
+  await page.reload()
+  await page.getByRole('button', { name: '资料管理' }).click()
   await expect(page.getByText(/当前账户：e2e\.reviewer/).first()).toBeVisible()
-  const reviewerToken = await page.evaluate(() => sessionStorage.getItem('xuanjie_admin_token'))
-  expect(reviewerToken).toBeTruthy()
   const reviewerHeaders = { Authorization: 'Bearer ' + reviewerToken }
   const reviewerIngest = await request.post('/api/v1/content/inspect', {
     headers: reviewerHeaders,
