@@ -3,7 +3,7 @@ import hmac
 import os
 import uuid
 from pathlib import Path
-from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -82,7 +82,7 @@ async def protect_api_writes(request, call_next):
             response = JSONResponse(status_code=503, content={"detail": "尚未配置管理员引导密钥，账户系统无法初始化"})
         else:
             response = JSONResponse(status_code=401, content={"detail": "需要有效的身份认证凭据"})
-    elif request.url.path in {"/api/auth/verify", "/api/auth/logout", "/api/auth/change-password", "/api/auth/mfa/setup", "/api/auth/mfa/confirm", "/api/auth/mfa/disable"} or (request.url.path.startswith("/api/auth/sessions/") and request.url.path.endswith("/revoke")):
+    elif request.url.path in {"/api/auth/verify", "/api/auth/logout", "/api/auth/change-password", "/api/auth/mfa/setup", "/api/auth/mfa/confirm", "/api/auth/mfa/disable", "/api/auth/ws-ticket"} or (request.url.path.startswith("/api/auth/sessions/") and request.url.path.endswith("/revoke")):
         response = await call_next(request)
     elif not _role_can_write(role, request.method, request.url.path):
         response = JSONResponse(status_code=403, content={"detail": "当前账户角色无权执行此操作"})
@@ -114,6 +114,53 @@ DB_PATH = Path(os.getenv("XUANJIE_CONTENT_DB", str(BASE_DIR / "data" / "content_
 content_store = ContentStore(DB_PATH)
 auth_store = AccountAuthStore(DB_PATH)
 world_event_store = WorldEventStore(DB_PATH)
+
+
+class SimulationSocketHub:
+    """按世界隔离的只读实时状态推送。"""
+
+    def __init__(self):
+        self.clients: dict[str, set[WebSocket]] = {}
+
+    async def connect(self, world_id: str, websocket: WebSocket):
+        await websocket.accept()
+        self.clients.setdefault(world_id, set()).add(websocket)
+
+    def disconnect(self, world_id: str, websocket: WebSocket):
+        peers = self.clients.get(world_id)
+        if peers is not None:
+            peers.discard(websocket)
+            if not peers:
+                self.clients.pop(world_id, None)
+
+    async def publish(self, world_id: str, message: dict):
+        peers = tuple(self.clients.get(world_id, set()))
+        if not peers:
+            return
+        for websocket in peers:
+            try:
+                await websocket.send_json(message)
+            except Exception:
+                self.disconnect(world_id, websocket)
+
+
+simulation_socket_hub = SimulationSocketHub()
+
+
+async def publish_entity_state(world_id: str, entity_id: str, tick: int | None = None,
+                               event_id: str | None = None, message_type: str = "ENTITY_STATE_UPDATED"):
+    state = world_event_store.get_entity_state(world_id, entity_id)
+    await simulation_socket_hub.publish(world_id, {
+        "message_version": 1,
+        "message_id": uuid.uuid4().hex,
+        "message_type": message_type,
+        "world_id": world_id,
+        "simulation_tick": tick,
+        "entity_id": entity_id,
+        "event_id": event_id,
+        "state_version": state["state_version"],
+        "payload": state,
+    })
 
 
 def _record_system_audit(actor: str, action: str, resource: str, status_code: int, request_id: str) -> None:
@@ -226,6 +273,74 @@ class PasswordResetRequest(BaseModel):
 def _bearer_value(authorization: str) -> str:
     scheme, _, supplied = authorization.partition(" ")
     return supplied if scheme.lower() == "bearer" else ""
+
+@app.post("/api/auth/ws-ticket")
+def issue_simulation_ws_ticket(authorization: str = Header(default="", alias="Authorization")):
+    session_token = _bearer_value(authorization)
+    account = auth_store.resolve_session(session_token)
+    if not account:
+        raise HTTPException(status_code=401, detail="登录会话无效或已过期")
+    ticket = __import__("secrets").token_urlsafe(32)
+    ticket_hash = __import__("hashlib").sha256(ticket.encode()).hexdigest()
+    session_hash = __import__("hashlib").sha256(session_token.encode()).hexdigest()
+    expires_at = int(__import__("time").time()) + 60
+    with auth_store._connect() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS websocket_tickets (
+                ticket_hash TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL,
+                session_token_hash TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                consumed_at INTEGER
+            )
+        """)
+        conn.execute(
+            "INSERT INTO websocket_tickets(ticket_hash,account_id,session_token_hash,expires_at) VALUES(?,?,?,?)",
+            (ticket_hash, account["id"], session_hash, expires_at),
+        )
+    return {"ticket": ticket, "expires_in": 60, "one_time": True}
+
+
+@app.websocket("/api/v1/simulation/stream")
+async def simulation_stream(websocket: WebSocket, world_id: str, ticket: str):
+    ticket_hash = __import__("hashlib").sha256(ticket.encode()).hexdigest()
+    now = int(__import__("time").time())
+    account = None
+    with auth_store._connect() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS websocket_tickets (
+                ticket_hash TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL,
+                session_token_hash TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                consumed_at INTEGER
+            )
+        """)
+        row = conn.execute("""
+            SELECT t.account_id FROM websocket_tickets t
+            JOIN auth_sessions s ON s.token_hash=t.session_token_hash
+            JOIN auth_accounts a ON a.id=t.account_id
+            WHERE t.ticket_hash=? AND t.expires_at>? AND t.consumed_at IS NULL
+              AND s.revoked_at IS NULL AND s.expires_at>? AND a.enabled=1
+        """, (ticket_hash, now, now)).fetchone()
+        if row:
+            conn.execute(
+                "UPDATE websocket_tickets SET consumed_at=? WHERE ticket_hash=? AND consumed_at IS NULL",
+                (now, ticket_hash),
+            )
+            account = row["account_id"]
+    if not account or not world_id or len(world_id) > 128:
+        await websocket.close(code=4401)
+        return
+    await simulation_socket_hub.connect(world_id, websocket)
+    try:
+        while True:
+            message = await websocket.receive_text()
+            if message == "PING":
+                await websocket.send_json({"message_type": "PONG", "message_version": 1})
+    except WebSocketDisconnect:
+        simulation_socket_hub.disconnect(world_id, websocket)
+
 
 @app.post("/api/auth/bootstrap")
 def bootstrap_first_admin(request: AccountBootstrapRequest):
@@ -693,9 +808,13 @@ def submit_world_event(request: WorldEventSubmitRequest):
 
 
 @app.post("/api/v1/simulation/worlds/{world_id}/ticks/{tick}/execute")
-def execute_simulation_tick(world_id: str, tick: int):
+async def execute_simulation_tick(world_id: str, tick: int):
     try:
-        return world_event_store.run_tick(world_id, tick)
+        result = world_event_store.run_tick(world_id, tick)
+        for event in result["events"]:
+            if event["status"] == "SUCCEEDED":
+                await publish_entity_state(world_id, event["entity_id"], tick=tick, event_id=event["event_id"])
+        return result
     except EventValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except EventConflictError as exc:
@@ -721,9 +840,12 @@ def get_simulation_snapshot(snapshot_id: str):
 
 
 @app.post("/api/v1/simulation/snapshots/{snapshot_id}/restore")
-def restore_simulation_snapshot(snapshot_id: str, request: SnapshotRestoreRequest):
+async def restore_simulation_snapshot(snapshot_id: str, request: SnapshotRestoreRequest):
     try:
-        return world_event_store.restore_snapshot(snapshot_id, request.restore_key)
+        result = world_event_store.restore_snapshot(snapshot_id, request.restore_key)
+        for item in result["restored_entities"]:
+            await publish_entity_state(result["world_id"], item["entity_id"], tick=result["tick"], event_id=item["event_id"], message_type="ENTITY_STATE_RESTORED")
+        return result
     except EventValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except EventNotFoundError as exc:
@@ -741,9 +863,12 @@ def get_world_event(event_id: str):
 
 
 @app.post("/api/v1/simulation/events/{event_id}/execute")
-def execute_world_event(event_id: str):
+async def execute_world_event(event_id: str):
     try:
-        return world_event_store.execute_event(event_id)
+        result = world_event_store.execute_event(event_id)
+        if result["status"] == "SUCCEEDED":
+            await publish_entity_state(result["world_id"], result["entity_id"], event_id=event_id)
+        return result
     except EventNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except EventConflictError as exc:
