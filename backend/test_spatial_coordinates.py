@@ -29,6 +29,10 @@ class SpatialCoordinateTests(unittest.TestCase):
             world_to_scene({"x": float("nan"), "y": 0, "z": 0}, {"x": 0, "y": 0, "z": 0}, 1)
         with self.assertRaises(CoordinateValidationError):
             scene_to_world({"x": 1, "y": 2, "z": 3}, {"x": 0, "y": 0, "z": 0}, 0)
+        with self.assertRaises(CoordinateValidationError):
+            world_to_scene(None, {"x": 0, "y": 0, "z": 0}, 1)
+        with self.assertRaises(CoordinateValidationError):
+            convert_distance(1, [], "km")
 
     def test_coordinate_contract_discloses_current_transform_limits(self):
         contract = describe_coordinate_system()
