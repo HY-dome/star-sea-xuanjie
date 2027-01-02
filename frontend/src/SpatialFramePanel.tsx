@@ -53,6 +53,7 @@ export default function SpatialFramePanel({
   const [subtree, setSubtree] = useState<{ root_frame_id: string; total: number; items: Array<SpatialFrame & { depth: number }> } | null>(null)
   const [busy, setBusy] = useState(false)
   const [autoViewportLoading, setAutoViewportLoading] = useState(false)
+  const [viewportLoadCount, setViewportLoadCount] = useState(0)
   const [tileBounds, setTileBounds] = useState({ min_x: '0', max_x: '20000000', min_y: '-1000000', max_y: '1000000', min_z: '-1000000', max_z: '1000000' })
   const [tileSize, setTileSize] = useState('10000000')
   const [tileResult, setTileResult] = useState<{ items: SpatialTileFrame[]; matched_count: number; scan_complete: boolean; has_more: boolean; offset: number; limit: number; candidate_offset: number; next_candidate_offset: number; tile_size_m: string } | null>(null)
@@ -207,6 +208,7 @@ export default function SpatialFramePanel({
 
   useEffect(() => {
     if (!autoViewportLoading || !viewportBounds) return
+    setViewportLoadCount(count => count + 1)
     setStatus('相机视野已更新，正在自动加载对应空间瓦片…')
     void loadTiles(0, 0, false, viewportBounds)
   }, [autoViewportLoading, viewportBounds?.key, worldId])
@@ -283,6 +285,7 @@ export default function SpatialFramePanel({
           onClick={() => setAutoViewportLoading(value => !value)}>
           {autoViewportLoading ? '关闭相机视野自动加载' : '开启相机视野自动加载'}
         </button>
+        <span aria-label="相机视野加载计数" style={{ alignSelf: 'center', fontSize: 12 }}>相机视野自动加载次数：{viewportLoadCount}</span>
       </div>
       {tileResult && <button className="outline-btn" style={{ marginTop: 8 }} onClick={() => {
         tileAbort.current?.abort()
