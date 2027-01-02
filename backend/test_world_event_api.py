@@ -10,6 +10,7 @@ try:
     from account_auth import AccountAuthStore
     from content_ingest import ContentStore
     from world_event_engine import WorldEventStore
+    from world_time_control import WorldClockStore
     CLIENT_AVAILABLE = True
 except Exception:
     CLIENT_AVAILABLE = False
@@ -40,10 +41,12 @@ class WorldEventApiTests(unittest.TestCase):
             main.content_store,
             main.auth_store,
             main.world_event_store,
+            main.world_clock_store,
         )
         main.content_store = ContentStore(self.db_path)
         main.auth_store = AccountAuthStore(self.db_path)
         main.world_event_store = WorldEventStore(self.db_path)
+        main.world_clock_store = WorldClockStore(self.db_path)
         self.client = TestClient(
             main.app,
             headers={"Authorization": f"Bearer {self.tokens['ADMIN']}"},
@@ -57,6 +60,7 @@ class WorldEventApiTests(unittest.TestCase):
             main.content_store,
             main.auth_store,
             main.world_event_store,
+            main.world_clock_store,
         ) = self.previous_stores
         for key, value in self.previous_env.items():
             if value is None:
