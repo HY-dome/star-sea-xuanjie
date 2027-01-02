@@ -138,5 +138,36 @@ class WorldRuleStoreTests(unittest.TestCase):
         self.assertEqual(history[0]["actor"], "editor")
 
 
+    def test_semantic_version_must_follow_major_minor_patch(self):
+        with self.assertRaises(RuleValidationError):
+            self.store.create_rule(self.rule(semantic_version="v1"))
+        with self.assertRaises(RuleValidationError):
+            self.store.create_rule(self.rule(semantic_version="01.2.3"))
+
+    def test_publish_creates_immutable_content_snapshot(self):
+        item = self.store.create_rule(self.rule(semantic_version="1.2.3"))
+        self.store.transition(item["rule_id"], "SUBMIT")
+        self.store.transition(item["rule_id"], "APPROVE")
+        published = self.store.transition(item["rule_id"], "PUBLISH", actor="publisher")
+        self.assertEqual(published["semantic_version"], "1.2.3")
+        versions = self.store.list_published_versions(item["rule_id"])
+        self.assertEqual(len(versions), 1)
+        snapshot = self.store.get_published_version(item["rule_id"], "1.2.3")
+        self.assertTrue(snapshot["immutable"])
+        self.assertEqual(snapshot["snapshot"]["parameters"], {"decay_rate": "0.01"})
+        self.assertEqual(len(snapshot["content_hash"]), 64)
+
+    def test_published_snapshot_rejects_database_mutation(self):
+        item = self.store.create_rule(self.rule())
+        self.store.transition(item["rule_id"], "SUBMIT")
+        self.store.transition(item["rule_id"], "APPROVE")
+        self.store.transition(item["rule_id"], "PUBLISH")
+        import sqlite3
+        with self.assertRaises(sqlite3.IntegrityError):
+            with self.store._connect() as conn:
+                conn.execute("UPDATE world_rule_versions SET content_hash='tampered' WHERE rule_id=?",
+                             (item["rule_id"],))
+
+
 if __name__ == "__main__":
     unittest.main()
