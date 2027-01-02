@@ -575,6 +575,7 @@ class ContentInspectRequest(BaseModel):
     content: str = Field(max_length=12 * 1024 * 1024)
     source_kind: str = Field(default="USER_PROVIDED", max_length=64)
     evidence_status: str = Field(default="P-PENDING", max_length=32)
+    semantic_version: str = Field(default="1.0.0", max_length=32)
 
 class ContentIngestRequest(ContentInspectRequest):
     source_reference: str = Field(default="", max_length=2048)
@@ -1359,3 +1360,22 @@ def resolve_world_rule_dependencies(
         return world_rule_dependency_store.resolve(rule_id, require_published=require_published)
     except RuleDependencyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/rules/{rule_id}/versions")
+def list_world_rule_versions(rule_id: str, limit: int = Query(default=50, ge=1, le=200)):
+    try:
+        return {"rule_id": rule_id, "items": world_rule_store.list_published_versions(rule_id, limit),
+                "immutable": True, "execution_implemented": False}
+    except RuleNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/world/rules/{rule_id}/versions/{semantic_version}")
+def get_world_rule_version(rule_id: str, semantic_version: str):
+    item = world_rule_store.get_published_version(rule_id, semantic_version)
+    if not item:
+        raise HTTPException(status_code=404, detail="指定语义版本的已发布快照不存在")
+    return {**item, "execution_implemented": False}
