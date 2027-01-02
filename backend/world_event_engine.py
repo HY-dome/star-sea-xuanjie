@@ -125,6 +125,26 @@ class WorldEventStore:
                     FOREIGN KEY(world_id, tick) REFERENCES world_simulation_ticks(world_id, tick),
                     FOREIGN KEY(event_id) REFERENCES world_event_queue(event_id)
                 );
+                CREATE TABLE IF NOT EXISTS world_simulation_snapshots (
+                    snapshot_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    tick INTEGER NOT NULL,
+                    snapshot_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(world_id, tick),
+                    FOREIGN KEY(world_id, tick) REFERENCES world_simulation_ticks(world_id, tick)
+                );
+                CREATE TABLE IF NOT EXISTS world_snapshot_restores (
+                    restore_id TEXT PRIMARY KEY,
+                    snapshot_id TEXT NOT NULL,
+                    world_id TEXT NOT NULL,
+                    restore_key TEXT NOT NULL,
+                    entity_count INTEGER NOT NULL,
+                    result_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(world_id, restore_key),
+                    FOREIGN KEY(snapshot_id) REFERENCES world_simulation_snapshots(snapshot_id)
+                );
             """)
 
     @staticmethod
@@ -416,6 +436,161 @@ class WorldEventStore:
         return {"world_id": world_id, "tick": tick, "status": "COMPLETED",
                 "event_count": len(rows), "events": [self._public(row) for row in rows],
                 "replayed": False}
+
+    def create_snapshot(self, world_id: str, tick: int) -> dict[str, Any]:
+        """为已完成周期创建不可变状态快照；同一世界/周期只能有一个快照。"""
+        world_id = world_id.strip()
+        if not world_id or len(world_id) > 128:
+            raise EventValidationError("world_id不能为空且不能超过128个字符")
+        if isinstance(tick, bool) or not isinstance(tick, int) or tick < 0:
+            raise EventValidationError("tick必须是非负整数")
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            tick_row = conn.execute(
+                "SELECT status FROM world_simulation_ticks WHERE world_id=? AND tick=?",
+                (world_id, tick),
+            ).fetchone()
+            if not tick_row or tick_row["status"] != "COMPLETED":
+                conn.rollback()
+                raise EventConflictError("只能为已完成的模拟周期创建快照")
+            rows = conn.execute(
+                """SELECT entity_id,state_json,state_version FROM world_entity_states
+                WHERE world_id=? ORDER BY entity_id""",
+                (world_id,),
+            ).fetchall()
+            snapshot = {
+                "world_id": world_id,
+                "tick": tick,
+                "entities": [
+                    {"entity_id": row["entity_id"], "state": json.loads(row["state_json"]),
+                     "state_version": row["state_version"]}
+                    for row in rows
+                ],
+            }
+            snapshot_json = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            existing = conn.execute(
+                "SELECT * FROM world_simulation_snapshots WHERE world_id=? AND tick=?",
+                (world_id, tick),
+            ).fetchone()
+            if existing:
+                if existing["snapshot_json"] != snapshot_json:
+                    conn.rollback()
+                    raise EventConflictError("该周期已经存在不同内容的快照")
+                conn.commit()
+                return {"snapshot_id": existing["snapshot_id"], "world_id": world_id,
+                        "tick": tick, "entity_count": len(rows), "created_at": existing["created_at"],
+                        "reused": True}
+            snapshot_id = str(uuid.uuid4())
+            created_at = _now()
+            conn.execute(
+                """INSERT INTO world_simulation_snapshots
+                (snapshot_id,world_id,tick,snapshot_json,created_at) VALUES(?,?,?,?,?)""",
+                (snapshot_id, world_id, tick, snapshot_json, created_at),
+            )
+            conn.commit()
+            return {"snapshot_id": snapshot_id, "world_id": world_id, "tick": tick,
+                    "entity_count": len(rows), "created_at": created_at, "reused": False}
+
+    def get_snapshot(self, snapshot_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT snapshot_id,world_id,tick,snapshot_json,created_at FROM world_simulation_snapshots WHERE snapshot_id=?",
+                (snapshot_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            snapshot = dict(row)
+            snapshot["snapshot"] = json.loads(snapshot.pop("snapshot_json"))
+            snapshot["entity_count"] = len(snapshot["snapshot"]["entities"])
+            return snapshot
+
+    def restore_snapshot(self, snapshot_id: str, restore_key: str) -> dict[str, Any]:
+        """以新状态版本恢复快照中包含的实体；恢复动作本身可通过restore_key幂等重试。"""
+        restore_key = restore_key.strip()
+        if not restore_key or len(restore_key) > 200:
+            raise EventValidationError("restore_key不能为空且不能超过200个字符")
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            snapshot_row = conn.execute(
+                "SELECT * FROM world_simulation_snapshots WHERE snapshot_id=?",
+                (snapshot_id,),
+            ).fetchone()
+            if snapshot_row is None:
+                conn.rollback()
+                raise EventNotFoundError("模拟快照不存在")
+            existing = conn.execute(
+                "SELECT * FROM world_snapshot_restores WHERE world_id=? AND restore_key=?",
+                (snapshot_row["world_id"], restore_key),
+            ).fetchone()
+            if existing:
+                if existing["snapshot_id"] != snapshot_id:
+                    conn.rollback()
+                    raise EventConflictError("相同恢复幂等键不能用于不同快照")
+                result = json.loads(existing["result_json"])
+                conn.commit()
+                return {**result, "replayed": True}
+
+            snapshot = json.loads(snapshot_row["snapshot_json"])
+            now = _now()
+            restored = []
+            for item in snapshot["entities"]:
+                entity_id = item["entity_id"]
+                current = conn.execute(
+                    "SELECT state_version FROM world_entity_states WHERE world_id=? AND entity_id=?",
+                    (snapshot_row["world_id"], entity_id),
+                ).fetchone()
+                next_version = (int(current["state_version"]) if current else 0) + 1
+                event_id = str(uuid.uuid4())
+                payload = {
+                    "snapshot_id": snapshot_id,
+                    "restore_key": restore_key,
+                    "source_state_version": item["state_version"],
+                    "resulting_state_version": next_version,
+                }
+                conn.execute(
+                    """INSERT INTO world_event_queue
+                    (event_id,world_id,entity_id,event_type,status,payload_json,idempotency_key,
+                     expected_state_version,scheduled_tick,priority,resulting_state_version,error_message,created_at,updated_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (event_id, snapshot_row["world_id"], entity_id, "SNAPSHOT_RESTORE", "SUCCEEDED",
+                     _json_object(payload, "snapshot_restore_payload"),
+                     f"snapshot-restore:{restore_key}:{entity_id}", None,
+                     snapshot_row["tick"], 0, next_version, "", now, now),
+                )
+                state_json = _json_object(item["state"], "snapshot_entity_state")
+                conn.execute(
+                    """INSERT INTO world_entity_states(world_id,entity_id,state_json,state_version,updated_at)
+                    VALUES(?,?,?,?,?)
+                    ON CONFLICT(world_id,entity_id) DO UPDATE SET
+                    state_json=excluded.state_json,state_version=excluded.state_version,updated_at=excluded.updated_at""",
+                    (snapshot_row["world_id"], entity_id, state_json, next_version, now),
+                )
+                conn.execute(
+                    """INSERT INTO world_entity_state_versions
+                    (world_id,entity_id,state_version,state_json,event_id,created_at)
+                    VALUES(?,?,?,?,?,?)""",
+                    (snapshot_row["world_id"], entity_id, next_version, state_json, event_id, now),
+                )
+                restored.append({"entity_id": entity_id, "state_version": next_version, "event_id": event_id})
+            restore_id = str(uuid.uuid4())
+            result = {
+                "restore_id": restore_id,
+                "snapshot_id": snapshot_id,
+                "world_id": snapshot_row["world_id"],
+                "tick": snapshot_row["tick"],
+                "entity_count": len(restored),
+                "restored_entities": restored,
+                "created_at": now,
+            }
+            conn.execute(
+                """INSERT INTO world_snapshot_restores
+                (restore_id,snapshot_id,world_id,restore_key,entity_count,result_json,created_at)
+                VALUES(?,?,?,?,?,?,?)""",
+                (restore_id, snapshot_id, snapshot_row["world_id"], restore_key,
+                 len(restored), json.dumps(result, ensure_ascii=False, sort_keys=True), now),
+            )
+            conn.commit()
+            return {**result, "replayed": False}
 
     def cancel_event(self, event_id: str) -> dict[str, Any]:
         with self._connect() as conn:
