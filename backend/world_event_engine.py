@@ -221,13 +221,15 @@ class WorldEventStore:
                 new_state.update(payload["patch"])
             elif event["event_type"] == "RESOURCE_DELTA":
                 resource_key = payload["resource_key"]
-                resources = dict(new_state.get("resources", {}))
-                current = resources.get(resource_key, 0)
-                if isinstance(current, bool) or not isinstance(current, (int, float)) or not math.isfinite(current) or current < 0:
-                    raise EventValidationError("实体现有资源余额无效")
-                updated_balance = current + payload["delta"]
-                if updated_balance < 0:
-                    message = f"资源余额不足：{resource_key}"
+                existing_resources = new_state.get("resources", {})
+                current = existing_resources.get(resource_key, 0) if isinstance(existing_resources, dict) else None
+                if (
+                    isinstance(current, bool)
+                    or not isinstance(current, (int, float))
+                    or not math.isfinite(current)
+                    or current < 0
+                ):
+                    message = "实体现有资源余额表或余额无效"
                     conn.execute(
                         "UPDATE world_event_queue SET status='REJECTED',error_message=?,updated_at=? WHERE event_id=?",
                         (message, now, event_id),
@@ -237,6 +239,19 @@ class WorldEventStore:
                         "SELECT * FROM world_event_queue WHERE event_id=?", (event_id,)
                     ).fetchone()
                     return {**self._public(rejected), "already_executed": False}
+                updated_balance = current + payload["delta"]
+                if not math.isfinite(updated_balance) or updated_balance < 0:
+                    message = f"资源余额不足或超出数值范围：{resource_key}"
+                    conn.execute(
+                        "UPDATE world_event_queue SET status='REJECTED',error_message=?,updated_at=? WHERE event_id=?",
+                        (message, now, event_id),
+                    )
+                    conn.commit()
+                    rejected = conn.execute(
+                        "SELECT * FROM world_event_queue WHERE event_id=?", (event_id,)
+                    ).fetchone()
+                    return {**self._public(rejected), "already_executed": False}
+                resources = dict(existing_resources)
                 resources[resource_key] = updated_balance
                 new_state["resources"] = resources
             new_version = old_version + 1
