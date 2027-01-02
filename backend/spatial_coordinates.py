@@ -20,7 +20,10 @@ class CoordinateValidationError(ValueError):
 def _finite_number(value: Any, field: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise CoordinateValidationError(f"{field}必须是有限数值")
-    number = float(value)
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise CoordinateValidationError(f"{field}必须是有限数值") from exc
     if not math.isfinite(number):
         raise CoordinateValidationError(f"{field}必须是有限数值")
     return number
@@ -28,7 +31,7 @@ def _finite_number(value: Any, field: str) -> float:
 
 def convert_distance(value: Any, from_unit: str, to_unit: str) -> float:
     """在m、km、AU、ly、pc之间换算；不混用无量纲渲染单位。"""
-    if from_unit not in UNIT_TO_METERS or to_unit not in UNIT_TO_METERS:
+    if not isinstance(from_unit, str) or not isinstance(to_unit, str) or from_unit not in UNIT_TO_METERS or to_unit not in UNIT_TO_METERS:
         raise CoordinateValidationError("距离单位仅支持m、km、AU、ly、pc")
     meters = _finite_number(value, "value") * UNIT_TO_METERS[from_unit]
     result = meters / UNIT_TO_METERS[to_unit]
@@ -37,12 +40,20 @@ def convert_distance(value: Any, from_unit: str, to_unit: str) -> float:
     return result
 
 
+def _coordinate_object(value: Any, field: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise CoordinateValidationError(f"{field}必须是包含x、y、z的JSON对象")
+    return value
+
+
 def world_to_scene(
     position: dict[str, Any],
     origin: dict[str, Any],
     scene_units_per_meter: Any,
 ) -> dict[str, float]:
     """将物理坐标相对局部原点映射到Three.js场景单位。"""
+    position = _coordinate_object(position, "position")
+    origin = _coordinate_object(origin, "origin")
     scale = _finite_number(scene_units_per_meter, "scene_units_per_meter")
     if scale <= 0 or scale > 1e12:
         raise CoordinateValidationError("场景缩放比例必须大于0且不超过1e12")
@@ -64,6 +75,8 @@ def scene_to_world(
     scene_units_per_meter: Any,
 ) -> dict[str, float]:
     """将局部场景坐标反算为物理坐标；不执行旋转或相对论修正。"""
+    position = _coordinate_object(position, "position")
+    origin = _coordinate_object(origin, "origin")
     scale = _finite_number(scene_units_per_meter, "scene_units_per_meter")
     if scale <= 0 or scale > 1e12:
         raise CoordinateValidationError("场景缩放比例必须大于0且不超过1e12")
