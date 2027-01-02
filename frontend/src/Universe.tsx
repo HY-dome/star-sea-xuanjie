@@ -10,11 +10,14 @@ type SpatialSceneFrame = {
  level:string
  tile_key:string
  position_m:{x:string;y:string;z:string}
+ orientation?:{x:number;y:number;z:number;w:number}
 }
 
-export default function Universe({mode, running, speed, onSelect, worldId, sceneBodies, spatialFrames, spatialTileSizeM, focusedEntityId, onViewportChange, onSimulationUpdate, onStreamConnected}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;sceneBodies?:Body[];spatialFrames?:SpatialSceneFrame[];spatialTileSizeM?:string;focusedEntityId?:string;onViewportChange?:(bounds:SpatialViewportBounds)=>void;onSimulationUpdate?:(message:SimulationStreamMessage)=>void;onStreamConnected?:()=>void}) {
+export default function Universe({mode, running, speed, onSelect, worldId, sceneBodies, spatialFrames, spatialTileSizeM, focusedEntityId, activeSpatialFrameId, onViewportChange, onSimulationUpdate, onStreamConnected}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;sceneBodies?:Body[];spatialFrames?:SpatialSceneFrame[];spatialTileSizeM?:string;focusedEntityId?:string;activeSpatialFrameId?:string;onViewportChange?:(bounds:SpatialViewportBounds)=>void;onSimulationUpdate?:(message:SimulationStreamMessage)=>void;onStreamConnected?:()=>void}) {
  const host=useRef<HTMLDivElement>(null)
  const cameraRef=useRef<THREE.PerspectiveCamera|null>(null)
+ const cameraTargetRef=useRef(new THREE.Vector3(0,0,0))
+ const cameraTransitionRef=useRef<{from:THREE.Vector3;to:THREE.Vector3;targetFrom:THREE.Vector3;targetTo:THREE.Vector3;started:number;duration:number}|null>(null)
  const [sceneStats,setSceneStats]=useState({fps:0,visible:0,total:0,drawCalls:0})
  const objectsRef=useRef<{mesh:THREE.Mesh;meshes:THREE.Mesh[];lod:THREE.LOD;pivot:THREE.Group;b:Body}[]>([])
  const baseBodies=sceneBodies?.length?sceneBodies:bodies
@@ -39,6 +42,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
     name:frame.frame_id,kind:'空间参考系 · '+frame.level,
     distance:0,size:.14,color:colors[frame.level]??'#9cc8ff',orbit:0,phase:0,
     position:{x:position.x*scale,y:position.y*scale,z:position.z*scale},
+    orientation:frame.orientation,
     description:'父参考系局部坐标（米）：x='+frame.position_m.x+'，y='+frame.position_m.y+'，z='+frame.position_m.z+'。瓦片：'+frame.tile_key+'。当前场景按本次加载区域自动适配显示比例，不能与其他区域直接比较绝对尺度。',
    }]
   })
@@ -74,6 +78,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   const sceneGroups=new Map<string,THREE.Group>()
   const objects=visibleBodies.map((b)=>{
    const pivot=new THREE.Group()
+   if(b.orientation)pivot.quaternion.set(b.orientation.x,b.orientation.y,b.orientation.z,b.orientation.w).normalize()
    const parentGroup=b.parentId?sceneGroups.get(b.parentId):undefined
    ;(parentGroup??group).add(pivot)
    const radius=Math.max(.035,b.size)
@@ -161,10 +166,23 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   target.pivot.getWorldPosition(point)
   const camera=cameraRef.current
   const distance=Math.max(5,target.b.size*8+4)
-  camera.position.copy(point).add(new THREE.Vector3(distance*.45,distance*.28,distance))
-  camera.lookAt(point)
+  cameraTransitionRef.current={
+   from:camera.position.clone(),
+   to:point.clone().add(new THREE.Vector3(distance*.45,distance*.28,distance)),
+   targetFrom:cameraTargetRef.current.clone(),targetTo:point.clone(),
+   started:performance.now(),duration:700,
+  }
   camera.updateProjectionMatrix()
  },[focusedEntityId,visibleBodies])
+ useEffect(()=>{
+  if(!activeSpatialFrameId||!cameraRef.current)return
+  const camera=cameraRef.current
+  cameraTransitionRef.current={
+   from:camera.position.clone(),to:new THREE.Vector3(0,8,17),
+   targetFrom:cameraTargetRef.current.clone(),targetTo:new THREE.Vector3(0,0,0),
+   started:performance.now(),duration:900,
+  }
+ },[activeSpatialFrameId])
  useEffect(()=>{
   if(!worldId)return
   let active=true, disconnect:(()=>void)|undefined
