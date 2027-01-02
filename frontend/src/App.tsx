@@ -18,6 +18,8 @@ export default function App(){
  const [testWorldStatus,setTestWorldStatus]=useState('尚未载入数据库测试宇宙')
  const [simulationTick,setSimulationTick]=useState(0)
  const [tickBusy,setTickBusy]=useState(false)
+ const [snapshotId,setSnapshotId]=useState<string|undefined>(undefined)
+ const [snapshotBusy,setSnapshotBusy]=useState(false)
  const activeLayer=useMemo(()=>layers.find(x=>x[0]===layer),[layer])
  const loadTestWorld=async()=>{
   try{
@@ -41,6 +43,59 @@ export default function App(){
    if(firstSelectable)setSelected(firstSelectable)
    setTestWorldStatus('数据库已载入：'+data.entity_count+' 个实体，正在建立实时状态流')
   }catch(error){setTestWorldStatus(error instanceof Error?error.message:'测试宇宙载入失败')}
+ }
+ const createTestSnapshot=async()=>{
+  if(!testWorldId){setTestWorldStatus('请先载入数据库测试宇宙。');return}
+  if(snapshotBusy)return
+  setSnapshotBusy(true)
+  try{
+   const token=sessionStorage.getItem('xuanjie_admin_token')
+   if(!token)throw new Error('管理员会话已失效，请重新登录。')
+   const response=await fetch('/api/v1/simulation/worlds/'+encodeURIComponent(testWorldId)+'/ticks/'+simulationTick+'/snapshot',{method:'POST',headers:{Authorization:'Bearer '+token}})
+   if(!response.ok)throw new Error('创建世界快照失败：HTTP '+response.status+' '+(await response.text()))
+   const data=await response.json()
+   setSnapshotId(data.snapshot_id)
+   setTestWorldStatus('完整世界快照已保存：实体状态 '+data.entity_count+' 项')
+  }catch(error){setTestWorldStatus(error instanceof Error?error.message:'创建快照失败')}
+  finally{setSnapshotBusy(false)}
+ }
+ const inspectTestSnapshot=async()=>{
+  if(!snapshotId)return
+  try{
+   const response=await fetch('/api/v1/simulation/snapshots/'+encodeURIComponent(snapshotId)+'/diff')
+   if(!response.ok)throw new Error('读取快照差异失败：HTTP '+response.status)
+   const diff=await response.json()
+   setTestWorldStatus(diff.matches_snapshot?'当前世界与快照完全一致':'快照差异：新增实体 '+diff.added_entities.length+'，缺失实体 '+diff.missing_entities.length+'，关系新增 '+diff.added_relations.length+'，关系缺失 '+diff.missing_relations.length)
+  }catch(error){setTestWorldStatus(error instanceof Error?error.message:'快照差异检查失败')}
+ }
+ const restoreTestSnapshot=async()=>{
+  if(!snapshotId||!testWorldId)return
+  if(snapshotBusy)return
+  setSnapshotBusy(true)
+  try{
+   const token=sessionStorage.getItem('xuanjie_admin_token')
+   if(!token)throw new Error('管理员会话已失效，请重新登录。')
+   const response=await fetch('/api/v1/simulation/snapshots/'+encodeURIComponent(snapshotId)+'/restore',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({restore_key:'browser-restore-'+Date.now()})})
+   if(!response.ok)throw new Error('恢复完整世界失败：HTTP '+response.status+' '+(await response.text()))
+   const result=await response.json()
+   const refreshed=await fetch('/api/v1/world/test-fixtures/'+encodeURIComponent(testWorldId))
+   if(!refreshed.ok)throw new Error('恢复后刷新场景失败：HTTP '+refreshed.status)
+   const data=await refreshed.json()
+   const loaded:Body[]=data.entities.map((entity:any)=>({entityId:entity.entityId,parentId:entity.parentId,entityType:entity.entityType,position:entity.position,stateVersion:entity.stateVersion,name:entity.name,kind:entity.kind,distance:entity.distance,size:entity.size,color:entity.color,orbit:entity.orbit,phase:entity.phase,description:entity.description}))
+   setTestWorldBodies(loaded)
+   setSelected(current=>loaded.find(item=>item.entityId===current.entityId)??loaded[0]??current)
+   setTestWorldStatus('完整世界恢复完成：状态 '+result.entity_count+' 项，拓扑实体 '+result.topology_entity_count+' 项，关系 '+result.relation_count+' 条')
+  }catch(error){setTestWorldStatus(error instanceof Error?error.message:'完整世界恢复失败')}
+  finally{setSnapshotBusy(false)}
+ }
+ const loadWorldTimeline=async()=>{
+  if(!testWorldId)return
+  try{
+   const response=await fetch('/api/v1/simulation/worlds/'+encodeURIComponent(testWorldId)+'/timeline?limit=200')
+   if(!response.ok)throw new Error('读取世界事件历史失败：HTTP '+response.status)
+   const data=await response.json()
+   setTestWorldStatus('世界历史已载入：'+data.events.length+' 条事件记录（只读）')
+  }catch(error){setTestWorldStatus(error instanceof Error?error.message:'读取世界历史失败')}
  }
  const handleSimulationUpdate=(message:any)=>{
   if(message.message_type==='STREAM_ERROR')setTestWorldStatus('实时通信异常：'+message.payload.state.error)
@@ -87,7 +142,7 @@ export default function App(){
    <section className="main-area">
     <div className="page-heading"><div><div className="eyebrow">宇宙控制中心</div><h1>{panel==='overview'?'宇宙总览':panel==='layers'?'空间层级探索':panel==='bodies'?'天体档案':panel==='simulation'?'模拟实验室':panel==='admin'?'资料管理后台':'智能控制中心'}</h1><p>探索真实宇宙与星海玄界交汇的数字世界</p></div><button className="outline-btn"><Radio size={15}/> 系统运行正常</button></div>
     {panel==='admin'?<AdminPanel/>:<><div className="mode-switch"><span>运行模式</span>{(['hybrid','real','fantasy'] as Mode[]).map(m=><button key={m} onClick={()=>setMode(m)} className={mode===m?'chosen':''}>{m==='hybrid'?zhCN.modes.hybrid:m==='real'?zhCN.modes.real:zhCN.modes.fantasy}</button>)}</div>
-    <div className="fixture-toolbar"><button className="outline-btn" onClick={()=>void loadTestWorld()}><Database size={15}/> 载入数据库测试宇宙</button><button className="outline-btn" onClick={()=>void advanceTestTick()} disabled={!testWorldId||tickBusy}>{tickBusy?'执行中…':'推进模拟周期 '+(simulationTick+1)}</button><span>{testWorldStatus}</span></div>
+    <div className="fixture-toolbar"><div className="fixture-actions"><button className="outline-btn" onClick={()=>void loadTestWorld()}><Database size={15}/> 载入测试宇宙</button><button className="outline-btn" onClick={()=>void advanceTestTick()} disabled={!testWorldId||tickBusy}>{tickBusy?'执行中…':'推进周期 '+(simulationTick+1)}</button><button className="outline-btn" onClick={()=>void createTestSnapshot()} disabled={!testWorldId||snapshotBusy}>{snapshotBusy?'处理中…':'保存完整快照'}</button><button className="outline-btn" onClick={()=>void inspectTestSnapshot()} disabled={!snapshotId}>检查快照差异</button><button className="outline-btn" onClick={()=>void restoreTestSnapshot()} disabled={!snapshotId||snapshotBusy}>恢复完整世界</button><button className="outline-btn" onClick={()=>void loadWorldTimeline()} disabled={!testWorldId}>查看事件历史</button></div><span>{testWorldStatus}</span></div>
     <div className="scene-card"><Universe mode={mode} running={running} speed={speed} onSelect={setSelected} worldId={testWorldId} sceneBodies={testWorldBodies} onSimulationUpdate={handleSimulationUpdate} onStreamConnected={()=>setTestWorldStatus("数据库已载入："+testWorldBodies.length+" 个实体，实时状态流已连接")}/><div className="scene-toolbar"><div className="toolbar-group"><button onClick={()=>setRunning(!running)}>{running?<Pause size={15}/>:<Play size={15}/>} {running?'暂停':zhCN.simulation.continue}</button><span className="tool-divider"/><Clock3 size={15}/><span>{zhCN.simulation.time}</span><select value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={0.25}>0.25×</option><option value={1}>1×</option><option value={5}>5×</option><option value={20}>20×</option></select></div><div className="toolbar-group"><span className="tiny-live"/> {zhCN.simulation.live}</div></div></div>
     <div className="info-grid">
      <div className="info-card layer-card"><div className="card-head"><span>当前空间层级</span><Layers3 size={16}/></div><h2>{activeLayer?.[1]}</h2><p>{activeLayer?.[2]}</p><div className="layer-progress"><span style={{width:`${(Number(layer.slice(1))/11)*100}%`}}/></div><small>{layer} / U11</small></div>
