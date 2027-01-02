@@ -161,6 +161,22 @@ test('独立账户登录、会话撤销、成员密码重置与自助改密', as
   expect(Number(viewportRequest.searchParams.get('min_z'))).toBeLessThan(Number(viewportRequest.searchParams.get('max_z')))
   await expect.poll(async () => Number((await viewportLoadCounter.textContent())?.match(/\d+/)?.[0] ?? 0)).toBeGreaterThan(viewportLoadsBefore)
   await expect(page.getByText(/空间瓦片已加载：本批命中/)).toBeVisible()
+  const contextLossSupported = await universeCanvas.evaluate(canvas => {
+    const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+    const extension = gl?.getExtension('WEBGL_lose_context')
+    if (!extension) return false
+    ;(canvas as HTMLCanvasElement & { __webglLossExtension?: { restoreContext: () => void } }).__webglLossExtension = extension
+    extension.loseContext()
+    return true
+  })
+  expect(contextLossSupported).toBeTruthy()
+  await expect(page.locator('.universe')).toHaveAttribute('data-webgl-status', 'lost')
+  await universeCanvas.evaluate(canvas => {
+    const extension = (canvas as HTMLCanvasElement & { __webglLossExtension?: { restoreContext: () => void } }).__webglLossExtension
+    extension?.restoreContext()
+  })
+  await expect(page.locator('.universe')).toHaveAttribute('data-webgl-status', 'ready', { timeout: 15000 })
+  await expect(page.getByLabel('三维场景性能监测')).toBeVisible()
   await page.getByRole('button', { name: '关闭相机视野自动加载' }).click()
   await page.getByRole('button', { name: '卸载已加载空间节点' }).click()
   await expect(page.getByText('已卸载当前空间瓦片节点；场景对象随之释放。')).toBeVisible()
