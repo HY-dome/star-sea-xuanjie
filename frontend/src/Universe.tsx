@@ -57,7 +57,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
    }
    mesh.userData.body=b
    if(b.entityId)sceneGroups.set(b.entityId,pivot)
-   return {pivot,mesh,meshes,lod,pivot,b}
+   return {pivot,mesh,meshes,lod,b}
   })
   objectsRef.current=objects
   const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2()
