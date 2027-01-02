@@ -258,6 +258,11 @@ class SpatialFrameRequest(BaseModel):
     source_reference: str = Field(default="", max_length=2048)
 
 
+class SpatialRelativeBatchRequest(BaseModel):
+    origin_frame_id: str = Field(min_length=1, max_length=128)
+    frame_ids: list[str] = Field(min_length=1, max_length=500)
+
+
 class WorldEventSubmitRequest(BaseModel):
     world_id: str = Field(min_length=1, max_length=128)
     entity_id: str = Field(min_length=1, max_length=128)
@@ -1181,4 +1186,22 @@ def get_spatial_relative_reference_frame_position(
         return spatial_frame_store.compose_relative_position(world_id, frame_id, origin_frame_id)
     except SpatialFrameError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/spatial/worlds/{world_id}/relative-positions")
+def get_spatial_relative_reference_frame_positions(
+    world_id: str, request: SpatialRelativeBatchRequest,
+):
+    try:
+        return spatial_frame_store.compose_relative_positions(
+            world_id, request.frame_ids, request.origin_frame_id,
+        )
+    except SpatialFrameError as exc:
+        status = 404 if "不存在" in str(exc) else 422
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/spatial/schema")
+def get_spatial_schema_status():
+    return spatial_frame_store.schema_status()
 
