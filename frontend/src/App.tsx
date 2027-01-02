@@ -21,7 +21,7 @@ export default function App(){
  const [spatialTileSizeM,setSpatialTileSizeM]=useState('1000000')
  const [focusedSpatialFrameId,setFocusedSpatialFrameId]=useState<string|undefined>(undefined)
  const [activeSpatialFrameId,setActiveSpatialFrameId]=useState<string|undefined>(undefined)
- const [cameraViewportBounds,setCameraViewportBounds]=useState<{min_x:string;max_x:string;min_y:string;max_y:string;key:string}|undefined>(undefined)
+ const [cameraViewportBounds,setCameraViewportBounds]=useState<{min_x:string;max_x:string;min_y:string;max_y:string;min_z:string;max_z:string;key:string}|undefined>(undefined)
  const [simulationTick,setSimulationTick]=useState(0)
  const [tickBusy,setTickBusy]=useState(false)
  const [snapshotId,setSnapshotId]=useState<string|undefined>(undefined)
