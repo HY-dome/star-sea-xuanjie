@@ -152,6 +152,8 @@ def get_test_universe(
         ).fetchall()
     for row in entity_rows:
         entity = dict(row)
+        if entity.get("lifecycle_status") == "RETIRED":
+            continue
         state_result = event_store.get_entity_state(world_id, entity["id"])
         if not state_result.get("exists"):
             continue
