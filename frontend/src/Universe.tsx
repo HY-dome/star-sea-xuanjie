@@ -126,7 +126,6 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
    ;(parentGroup??group).add(pivot)
    const radius=Math.max(.035,b.size)
    const lod=new THREE.LOD()
-   lod.hysteresis=.12
    const meshes=[32,16,8].map((segments,index)=>{
     const material=new THREE.MeshStandardMaterial({color:b.color,roughness:.8,emissive:b.color,emissiveIntensity:.12})
     let geometry=sharedGeometries.get(segments)
@@ -137,7 +136,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
     else if(b.position)detail.position.set(b.position.x,b.position.y,b.position.z)
     detail.userData.body=b
     const detailDistance=Math.max(.5,radius/.14)
-    lod.addLevel(detail,index===0?0:index===1?12*detailDistance:28*detailDistance)
+    lod.addLevel(detail,index===0?0:index===1?12*detailDistance:28*detailDistance,index===0?0:.12)
     return detail
    })
    const mesh=meshes[0]
