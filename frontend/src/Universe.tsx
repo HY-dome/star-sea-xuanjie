@@ -5,7 +5,7 @@ import { openSimulationStream, type SimulationStreamMessage } from './simulation
 
 export default function Universe({mode, running, speed, onSelect, worldId, sceneBodies, onSimulationUpdate, onStreamConnected}:{mode:string;running:boolean;speed:number;onSelect:(b:Body)=>void;worldId?:string;sceneBodies?:Body[];onSimulationUpdate?:(message:SimulationStreamMessage)=>void;onStreamConnected?:()=>void}) {
  const host=useRef<HTMLDivElement>(null)
- const objectsRef=useRef<{mesh:THREE.Mesh;pivot:THREE.Group;b:Body}[]>([])
+ const objectsRef=useRef<{mesh:THREE.Mesh;meshes:THREE.Mesh[];pivot:THREE.Group;b:Body}[]>([])
  const visibleBodies=sceneBodies?.length?sceneBodies:bodies
  const state=useRef({running,speed,mode,onSelect,onSimulationUpdate,onStreamConnected})
  state.current={running,speed,mode,onSelect,onSimulationUpdate,onStreamConnected}
@@ -18,7 +18,7 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   const camera=new THREE.PerspectiveCamera(55,el.clientWidth/el.clientHeight,.1,1000)
   camera.position.set(0,8,17)
   const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false})
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5))
   renderer.setSize(el.clientWidth,el.clientHeight)
   renderer.outputColorSpace=THREE.SRGBColorSpace
   el.appendChild(renderer.domElement)
@@ -39,21 +39,29 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
    const parentGroup=b.parentId?sceneGroups.get(b.parentId):undefined
    ;(parentGroup??group).add(pivot)
    const radius=Math.max(.035,b.size)
-   const mesh=new THREE.Mesh(new THREE.SphereGeometry(radius,28,28),new THREE.MeshStandardMaterial({color:b.color,roughness:.8,emissive:b.color,emissiveIntensity:.12}))
-   if(b.distance>0)mesh.position.x=b.distance
-   else if(b.position)mesh.position.set(b.position.x,b.position.y,b.position.z)
-   pivot.add(mesh)
+   const lod=new THREE.LOD()
+   const meshes=[32,16,8].map((segments,index)=>{
+    const material=new THREE.MeshStandardMaterial({color:b.color,roughness:.8,emissive:b.color,emissiveIntensity:.12})
+    const detail=new THREE.Mesh(new THREE.SphereGeometry(radius,segments,Math.max(6,Math.floor(segments*.75))),material)
+    if(b.distance>0)detail.position.x=b.distance
+    else if(b.position)detail.position.set(b.position.x,b.position.y,b.position.z)
+    detail.userData.body=b
+    lod.addLevel(detail,index===0?0:index===1?12:28)
+    return detail
+   })
+   const mesh=meshes[0]
+   pivot.add(lod)
    if(b.distance>0){
     const ring=new THREE.Mesh(new THREE.RingGeometry(Math.max(.01,b.distance-.008),b.distance+.008,100),new THREE.MeshBasicMaterial({color:0x55708f,side:THREE.DoubleSide,transparent:true,opacity:.38}))
     ring.rotation.x=-Math.PI/2;(parentGroup??group).add(ring)
    }
    mesh.userData.body=b
    if(b.entityId)sceneGroups.set(b.entityId,pivot)
-   return {pivot,mesh,b}
+   return {pivot,mesh,meshes,b}
   })
   objectsRef.current=objects
   const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2()
-  const click=(e:MouseEvent)=>{const r=renderer.domElement.getBoundingClientRect();pointer.x=((e.clientX-r.left)/r.width)*2-1;pointer.y=-((e.clientY-r.top)/r.height)*2+1;raycaster.setFromCamera(pointer,camera);const hit=raycaster.intersectObjects(objects.map(o=>o.mesh))[0];if(hit)state.current.onSelect(hit.object.userData.body as Body)}
+  const click=(e:MouseEvent)=>{const r=renderer.domElement.getBoundingClientRect();pointer.x=((e.clientX-r.left)/r.width)*2-1;pointer.y=-((e.clientY-r.top)/r.height)*2+1;raycaster.setFromCamera(pointer,camera);const hit=raycaster.intersectObjects(objects.map(o=>o.pivot),true)[0];if(hit)state.current.onSelect(hit.object.userData.body as Body)}
   renderer.domElement.addEventListener('click',click)
   let frame=0, time=0, raf=0, dragging=false, lastX=0,lastY=0
   const down=(e:PointerEvent)=>{dragging=true;lastX=e.clientX;lastY=e.clientY}
