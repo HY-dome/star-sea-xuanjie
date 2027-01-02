@@ -45,5 +45,37 @@ class SpatialFrameStoreTests(unittest.TestCase):
             self.store.put_frame(self.world, "bad", "universe", {"x": "NaN", "y": 0, "z": 0})
 
 
+
+    def test_pagination_is_stable_and_reports_remaining_items(self):
+        for index in range(5):
+            self.store.put_frame(
+                self.world, f"root-{index}", "universe",
+                {"x": index, "y": 0, "z": 0},
+            )
+        first = self.store.list_frames_page(self.world, limit=2, offset=0)
+        second = self.store.list_frames_page(self.world, limit=2, offset=2)
+        third = self.store.list_frames_page(self.world, limit=2, offset=4)
+        self.assertEqual(first["total"], 5)
+        self.assertEqual(len(first["items"]), 2)
+        self.assertTrue(first["has_more"])
+        self.assertEqual(len(second["items"]), 2)
+        self.assertTrue(second["has_more"])
+        self.assertEqual(len(third["items"]), 1)
+        self.assertFalse(third["has_more"])
+        self.assertNotEqual(first["items"][0]["frame_id"], second["items"][0]["frame_id"])
+
+    def test_rejects_parent_level_update_that_invalidates_children(self):
+        self.store.put_frame(self.world, "root", "universe", {"x": 0, "y": 0, "z": 0})
+        self.store.put_frame(self.world, "galaxy", "galaxy", {"x": 1, "y": 0, "z": 0}, parent_frame_id="root")
+        with self.assertRaises(SpatialFrameError):
+            self.store.put_frame(self.world, "root", "city", {"x": 0, "y": 0, "z": 0})
+        self.assertEqual(self.store.get_frame(self.world, "root")["level"], "universe")
+
+    def test_rejects_invalid_pagination_arguments(self):
+        with self.assertRaises(SpatialFrameError):
+            self.store.list_frames_page(self.world, limit=0)
+        with self.assertRaises(SpatialFrameError):
+            self.store.list_frames_page(self.world, offset=-1)
+
 if __name__ == "__main__":
     unittest.main()
