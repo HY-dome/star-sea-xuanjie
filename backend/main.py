@@ -181,6 +181,8 @@ class WorldEventSubmitRequest(BaseModel):
     payload: dict
     idempotency_key: str = Field(min_length=1, max_length=200)
     expected_state_version: int | None = Field(default=None, ge=0)
+    scheduled_tick: int = Field(default=0, ge=0)
+    priority: int = Field(default=100, ge=0, le=1000)
 
 class AccountBootstrapRequest(BaseModel):
     username: str = Field(min_length=3, max_length=64)
@@ -678,7 +680,18 @@ def submit_world_event(request: WorldEventSubmitRequest):
         return world_event_store.submit_event(
             request.world_id, request.entity_id, request.event_type, request.payload,
             request.idempotency_key, request.expected_state_version,
+            request.scheduled_tick, request.priority,
         )
+    except EventValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except EventConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/simulation/worlds/{world_id}/ticks/{tick}/execute")
+def execute_simulation_tick(world_id: str, tick: int):
+    try:
+        return world_event_store.run_tick(world_id, tick)
     except EventValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except EventConflictError as exc:
