@@ -144,7 +144,7 @@ export default function App(){
    if(!result.ok)throw new Error('推进世界时钟失败：HTTP '+result.status+' '+(await result.text()))
    const outcome=await result.json()
    setSimulationTick(outcome.clock.tick)
-   setTestWorldStatus('世界时钟已推进至周期 '+outcome.clock.tick+'；世界时间 '+outcome.clock.world_time_seconds+' 秒；执行事件 '+outcome.simulation.event_count+' 项')
+   setTestWorldStatus('世界时钟已推进；模拟周期 '+outcome.clock.tick+' 已完成；世界时间 '+outcome.clock.world_time_seconds+' 秒；执行事件 '+outcome.simulation.event_count+' 项')
   }catch(error){setTestWorldStatus(error instanceof Error?error.message:'模拟周期执行失败')}
   finally{setTickBusy(false)}
  }
