@@ -13,7 +13,35 @@ export default function App(){
  const [layer,setLayer]=useState('U06')
  const [selected,setSelected]=useState<Body>(bodies[0])
  const [panel,setPanel]=useState('overview')
+ const [testWorldBodies,setTestWorldBodies]=useState<Body[]>([])
+ const [testWorldId,setTestWorldId]=useState<string|undefined>(undefined)
+ const [testWorldStatus,setTestWorldStatus]=useState('尚未载入数据库测试宇宙')
  const activeLayer=useMemo(()=>layers.find(x=>x[0]===layer),[layer])
+ const loadTestWorld=async()=>{
+  try{
+   setTestWorldStatus('正在创建隔离测试宇宙…')
+   const token=sessionStorage.getItem('xuanjie_admin_token')
+   if(!token)throw new Error('请先通过管理后台登录管理员账户。')
+   const worldId='XH-TEST-UNIVERSE-001'
+   const created=await fetch('/api/v1/world/test-fixtures/'+encodeURIComponent(worldId),{method:'POST',headers:{Authorization:'Bearer '+token}})
+   if(!created.ok)throw new Error('测试宇宙创建失败：HTTP '+created.status+' '+(await created.text()))
+   const response=await fetch('/api/v1/world/test-fixtures/'+encodeURIComponent(worldId))
+   if(!response.ok)throw new Error('测试宇宙读取失败：HTTP '+response.status)
+   const data=await response.json() as {entities:Array<any>;entity_count:number}
+   const loaded:Body[]=data.entities.map((entity,index)=>({
+    entityId:entity.entityId,parentId:entity.parentId,entityType:entity.entityType,
+    position:entity.position,stateVersion:entity.stateVersion,
+    name:entity.name,kind:entity.kind,distance:entity.distance,size:entity.size,
+    color:entity.color,orbit:entity.orbit,phase:entity.phase,description:entity.description,
+   }))
+   setTestWorldBodies(loaded);setTestWorldId(worldId)
+   setTestWorldStatus('数据库已载入：'+data.entity_count+' 个实体，实时状态流已连接')
+  }catch(error){setTestWorldStatus(error instanceof Error?error.message:'测试宇宙载入失败')}
+ }
+ const handleSimulationUpdate=(message:any)=>{
+  if(message.message_type==='STREAM_ERROR')setTestWorldStatus('实时通信异常：'+message.payload.state.error)
+  else if(message.message_type==='ENTITY_STATE_UPDATED'||message.message_type==='ENTITY_STATE_RESTORED')setTestWorldStatus('已收到实体状态更新：'+message.entity_id+' · v'+message.state_version)
+ }
  return <main className="app-shell">
   <header className="topbar"><div className="brand"><div className="brand-mark"><Orbit size={22}/></div><div><b>星海玄界</b><small>{zhCN.app.subtitle}</small></div></div>
    <div className="top-status"><span className="live-dot"/> {zhCN.app.online} <span className="build">开发版 0.2.27</span></div><button className="icon-btn" title={zhCN.app.settings}><Settings2 size={18}/></button>
@@ -29,7 +57,8 @@ export default function App(){
    <section className="main-area">
     <div className="page-heading"><div><div className="eyebrow">宇宙控制中心</div><h1>{panel==='overview'?'宇宙总览':panel==='layers'?'空间层级探索':panel==='bodies'?'天体档案':panel==='simulation'?'模拟实验室':panel==='admin'?'资料管理后台':'智能控制中心'}</h1><p>探索真实宇宙与星海玄界交汇的数字世界</p></div><button className="outline-btn"><Radio size={15}/> 系统运行正常</button></div>
     {panel==='admin'?<AdminPanel/>:<><div className="mode-switch"><span>运行模式</span>{(['hybrid','real','fantasy'] as Mode[]).map(m=><button key={m} onClick={()=>setMode(m)} className={mode===m?'chosen':''}>{m==='hybrid'?zhCN.modes.hybrid:m==='real'?zhCN.modes.real:zhCN.modes.fantasy}</button>)}</div>
-    <div className="scene-card"><Universe mode={mode} running={running} speed={speed} onSelect={setSelected}/><div className="scene-toolbar"><div className="toolbar-group"><button onClick={()=>setRunning(!running)}>{running?<Pause size={15}/>:<Play size={15}/>} {running?'暂停':zhCN.simulation.continue}</button><span className="tool-divider"/><Clock3 size={15}/><span>{zhCN.simulation.time}</span><select value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={0.25}>0.25×</option><option value={1}>1×</option><option value={5}>5×</option><option value={20}>20×</option></select></div><div className="toolbar-group"><span className="tiny-live"/> {zhCN.simulation.live}</div></div></div>
+    <div className="fixture-toolbar"><button className="outline-btn" onClick={()=>void loadTestWorld()}><Database size={15}/> 载入数据库测试宇宙</button><span>{testWorldStatus}</span></div>
+    <div className="scene-card"><Universe mode={mode} running={running} speed={speed} onSelect={setSelected} worldId={testWorldId} sceneBodies={testWorldBodies} onSimulationUpdate={handleSimulationUpdate}/><div className="scene-toolbar"><div className="toolbar-group"><button onClick={()=>setRunning(!running)}>{running?<Pause size={15}/>:<Play size={15}/>} {running?'暂停':zhCN.simulation.continue}</button><span className="tool-divider"/><Clock3 size={15}/><span>{zhCN.simulation.time}</span><select value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={0.25}>0.25×</option><option value={1}>1×</option><option value={5}>5×</option><option value={20}>20×</option></select></div><div className="toolbar-group"><span className="tiny-live"/> {zhCN.simulation.live}</div></div></div>
     <div className="info-grid">
      <div className="info-card layer-card"><div className="card-head"><span>当前空间层级</span><Layers3 size={16}/></div><h2>{activeLayer?.[1]}</h2><p>{activeLayer?.[2]}</p><div className="layer-progress"><span style={{width:`${(Number(layer.slice(1))/11)*100}%`}}/></div><small>{layer} / U11</small></div>
      <div className="info-card"><div className="card-head"><span>选中天体</span><Telescope size={16}/></div><h2>{selected.name}</h2><p>{selected.kind}</p><small>{selected.description}</small></div>
