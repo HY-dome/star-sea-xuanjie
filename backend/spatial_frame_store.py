@@ -51,9 +51,32 @@ class SpatialFrameStore:
                 CREATE INDEX IF NOT EXISTS idx_spatial_frames_entity
                     ON spatial_reference_frames(world_id, entity_id);
             """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS spatial_schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    migration_key TEXT NOT NULL,
+                    checksum TEXT NOT NULL,
+                    applied_at TEXT NOT NULL
+                )
+            """)
             columns = {row[1] for row in conn.execute("PRAGMA table_info(spatial_reference_frames)")}
-            if "orientation_json" not in columns:
-                conn.execute("""ALTER TABLE spatial_reference_frames ADD COLUMN orientation_json TEXT NOT NULL DEFAULT '{"x":0,"y":0,"z":0,"w":1}'""")
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                if "orientation_json" not in columns:
+                    conn.execute("""ALTER TABLE spatial_reference_frames ADD COLUMN orientation_json TEXT NOT NULL DEFAULT '{"x":0,"y":0,"z":0,"w":1}'""")
+                    migration_key = "hierarchical-local-v2-add-orientation"
+                    checksum = "sha256:spatial-orientation-json-v2"
+                else:
+                    migration_key = "hierarchical-local-v2-baseline"
+                    checksum = "sha256:spatial-orientation-json-v2"
+                conn.execute(
+                    "INSERT OR IGNORE INTO spatial_schema_migrations(version,migration_key,checksum,applied_at) VALUES(2,?,?,?)",
+                    (migration_key, checksum, _now()),
+                )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -368,6 +391,107 @@ class SpatialFrameStore:
             "next_candidate_offset": next_candidate_offset,
             "scan_complete": scan_complete,
             "has_more": offset + len(items) < len(matches) or not scan_complete,
+        }
+
+    def schema_status(self) -> dict:
+        """返回空间目录数据库版本、迁移记录与SQLite完整性状态。"""
+        with self._connect() as conn:
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(spatial_reference_frames)")}
+            migrations = conn.execute(
+                "SELECT version,migration_key,checksum,applied_at FROM spatial_schema_migrations ORDER BY version"
+            ).fetchall()
+            integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+            foreign_key_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
+        return {
+            "schema_version": max((row["version"] for row in migrations), default=0),
+            "coordinate_model": "hierarchical-local-v2",
+            "orientation_column": "orientation_json" in columns,
+            "migrations": [dict(row) for row in migrations],
+            "integrity_check": integrity,
+            "foreign_key_errors": len(foreign_key_errors),
+            "compatible": "orientation_json" in columns and integrity == "ok" and not foreign_key_errors,
+        }
+
+    def compose_relative_positions(
+        self, world_id: str, frame_ids: list[str], origin_frame_id: str,
+    ) -> dict:
+        """一次读取多条参考系祖先链，批量计算相对于同一观察参考系的变换。"""
+        world_id, origin_frame_id = self._validate_identity(world_id, origin_frame_id)
+        if not isinstance(frame_ids, list) or not 1 <= len(frame_ids) <= 500:
+            raise SpatialFrameError("frame_ids必须包含1至500个参考系ID")
+        normalized_ids = []
+        for frame_id in frame_ids:
+            _, normalized = self._validate_identity(world_id, frame_id)
+            if normalized in normalized_ids:
+                raise SpatialFrameError("frame_ids不能包含重复ID")
+            normalized_ids.append(normalized)
+        requested_ids = list(dict.fromkeys([origin_frame_id, *normalized_ids]))
+        placeholders = ",".join("?" for _ in requested_ids)
+        cte = f"""
+            WITH RECURSIVE chains(
+                target_id,world_id,frame_id,parent_frame_id,level,unit,
+                position_json,orientation_json,entity_id,source_reference,
+                created_at,updated_at,depth
+            ) AS (
+                SELECT frame_id,world_id,frame_id,parent_frame_id,level,unit,
+                       position_json,orientation_json,entity_id,source_reference,
+                       created_at,updated_at,0
+                FROM spatial_reference_frames
+                WHERE world_id=? AND frame_id IN ({placeholders})
+                UNION ALL
+                SELECT chains.target_id,parent.world_id,parent.frame_id,parent.parent_frame_id,
+                       parent.level,parent.unit,parent.position_json,parent.orientation_json,
+                       parent.entity_id,parent.source_reference,parent.created_at,parent.updated_at,
+                       chains.depth+1
+                FROM spatial_reference_frames AS parent
+                JOIN chains ON parent.world_id=chains.world_id
+                            AND parent.frame_id=chains.parent_frame_id
+                WHERE chains.depth < 9
+            )
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                cte + " SELECT * FROM chains ORDER BY target_id,depth DESC",
+                (world_id, *requested_ids),
+            ).fetchall()
+        grouped: dict[str, list[sqlite3.Row]] = {}
+        for row in rows:
+            grouped.setdefault(row["target_id"], []).append(row)
+        missing = [frame_id for frame_id in requested_ids if frame_id not in grouped]
+        if missing:
+            raise SpatialFrameError("参考系不存在或不属于当前世界：" + ",".join(missing[:5]))
+
+        def compose_chain(target_id: str) -> dict:
+            chain_rows = grouped[target_id]
+            frame_ids_in_chain = [row["frame_id"] for row in chain_rows]
+            if len(chain_rows) > len(LEVELS) or len(set(frame_ids_in_chain)) != len(frame_ids_in_chain):
+                raise SpatialFrameError("参考系祖先链超过层级上限或存在循环")
+            chain = []
+            for row in chain_rows:
+                item = self._public(row)
+                chain.append({
+                    "id": item["frame_id"], "level": item["level"],
+                    "parent_id": item["parent_frame_id"], "unit": item["unit"],
+                    "position": item["position"], "orientation": item["orientation"],
+                })
+            try:
+                return compose_hierarchical_position(chain)
+            except ValueError as exc:
+                raise SpatialFrameError(str(exc)) from exc
+
+        origin = compose_chain(origin_frame_id)
+        items = []
+        for target_id in normalized_ids:
+            target = compose_chain(target_id)
+            try:
+                relative = relative_hierarchical_transform(target, origin)
+            except ValueError as exc:
+                raise SpatialFrameError(str(exc)) from exc
+            items.append({"frame_id": target_id, **relative})
+        return {
+            "world_id": world_id, "origin_frame_id": origin_frame_id,
+            "coordinate_model": "hierarchical-local-v2",
+            "items": items, "count": len(items), "read_only": True,
         }
 
     def compose_position(self, world_id: str, frame_id: str) -> dict:
