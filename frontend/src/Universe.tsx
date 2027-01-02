@@ -17,6 +17,8 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
  const host=useRef<HTMLDivElement>(null)
  const cameraRef=useRef<THREE.PerspectiveCamera|null>(null)
  const cameraTargetRef=useRef(new THREE.Vector3(0,0,0))
+ const cameraActiveFrameRef=useRef<string|undefined>(undefined)
+ const cameraCarryRef=useRef<{position:THREE.Vector3;target:THREE.Vector3;activeFrameId?:string}|null>(null)
  const cameraTransitionRef=useRef<{from:THREE.Vector3;to:THREE.Vector3;targetFrom:THREE.Vector3;targetTo:THREE.Vector3;started:number;duration:number}|null>(null)
  const [sceneStats,setSceneStats]=useState({fps:0,visible:0,total:0,drawCalls:0})
  const objectsRef=useRef<{mesh:THREE.Mesh;meshes:THREE.Mesh[];lod:THREE.LOD;pivot:THREE.Group;b:Body}[]>([])
@@ -58,8 +60,23 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   scene.fog=new THREE.FogExp2('#050914',.012)
   const camera=new THREE.PerspectiveCamera(55,el.clientWidth/el.clientHeight,.1,1000)
   cameraRef.current=camera
-  camera.position.set(0,8,17)
-  cameraTargetRef.current.set(0,0,0)
+  const carriedCamera=cameraCarryRef.current
+  if(carriedCamera){
+   camera.position.copy(carriedCamera.position)
+   cameraTargetRef.current.copy(carriedCamera.target)
+   if(carriedCamera.activeFrameId!==activeSpatialFrameId){
+    cameraTransitionRef.current={
+     from:carriedCamera.position.clone(),to:new THREE.Vector3(0,8,17),
+     targetFrom:carriedCamera.target.clone(),targetTo:new THREE.Vector3(0,0,0),
+     started:performance.now(),duration:900,
+    }
+   }
+   cameraCarryRef.current=null
+  }else{
+   camera.position.set(0,8,17)
+   cameraTargetRef.current.set(0,0,0)
+  }
+  cameraActiveFrameRef.current=activeSpatialFrameId
   camera.lookAt(cameraTargetRef.current)
   const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5))
@@ -172,8 +189,8 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   };animate()
   const resize=()=>{if(!el.isConnected)return;camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight)}
   const observer=new ResizeObserver(resize);observer.observe(el)
-  return ()=>{objectsRef.current=[];cameraRef.current=null;cameraTransitionRef.current=null;if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);el.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);const geometries=new Set<THREE.BufferGeometry>();const materials=new Set<THREE.Material>();scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){if(!geometries.has(o.geometry)){geometries.add(o.geometry);o.geometry.dispose()}const m=o.material;for(const material of (Array.isArray(m)?m:[m]))if(!materials.has(material)){materials.add(material);material.dispose()}}})}
- },[visibleBodies,spatialTileSizeM,spatialMetersPerSceneUnit])
+  return ()=>{objectsRef.current=[];if(cameraRef.current)cameraCarryRef.current={position:cameraRef.current.position.clone(),target:cameraTargetRef.current.clone(),activeFrameId:cameraActiveFrameRef.current};cameraRef.current=null;if(viewportTimer!==undefined)window.clearTimeout(viewportTimer);cancelAnimationFrame(raf);observer.disconnect();renderer.domElement.removeEventListener('click',click);renderer.domElement.removeEventListener('pointerdown',down);el.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);renderer.renderLists.dispose();renderer.dispose();el.removeChild(renderer.domElement);const geometries=new Set<THREE.BufferGeometry>();const materials=new Set<THREE.Material>();scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){if(!geometries.has(o.geometry)){geometries.add(o.geometry);o.geometry.dispose()}const m=o.material;for(const material of (Array.isArray(m)?m:[m]))if(!materials.has(material)){materials.add(material);material.dispose()}}})}
+ },[visibleBodies,spatialTileSizeM,spatialMetersPerSceneUnit,activeSpatialFrameId])
  useEffect(()=>{
   if(!focusedEntityId||!cameraRef.current)return
   const target=objectsRef.current.find(object=>object.b.entityId===focusedEntityId)
@@ -190,15 +207,6 @@ export default function Universe({mode, running, speed, onSelect, worldId, scene
   }
   camera.updateProjectionMatrix()
  },[focusedEntityId,visibleBodies])
- useEffect(()=>{
-  if(!activeSpatialFrameId||!cameraRef.current)return
-  const camera=cameraRef.current
-  cameraTransitionRef.current={
-   from:camera.position.clone(),to:new THREE.Vector3(0,8,17),
-   targetFrom:cameraTargetRef.current.clone(),targetTo:new THREE.Vector3(0,0,0),
-   started:performance.now(),duration:900,
-  }
- },[activeSpatialFrameId])
  useEffect(()=>{
   if(!worldId)return
   let active=true, disconnect:(()=>void)|undefined
