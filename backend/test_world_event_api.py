@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -391,6 +392,35 @@ class WorldEventApiTests(unittest.TestCase):
         self.assertIsNotNone(restored_source)
         scene = main.get_test_universe(self.world_id, main.content_store, main.world_event_store)
         self.assertEqual(scene["entity_count"], 18)
+
+    def test_legacy_state_only_snapshot_preserves_existing_topology(self):
+        main.seed_test_universe(self.world_id, main.content_store, main.world_event_store)
+        self.client.post(f"/api/v1/simulation/worlds/{self.world_id}/ticks/0/execute")
+        created = self.client.post(f"/api/v1/simulation/worlds/{self.world_id}/ticks/0/snapshot")
+        snapshot_id = created.json()["snapshot_id"]
+        with main.world_event_store._connect() as conn:
+            row = conn.execute(
+                "SELECT snapshot_json FROM world_simulation_snapshots WHERE snapshot_id=?",
+                (snapshot_id,),
+            ).fetchone()
+            legacy = json.loads(row["snapshot_json"])
+            legacy.pop("world_entities", None)
+            legacy.pop("world_entity_relations", None)
+            legacy.pop("entity_sources", None)
+            legacy.pop("topology_version", None)
+            conn.execute(
+                "UPDATE world_simulation_snapshots SET snapshot_json=? WHERE snapshot_id=?",
+                (json.dumps(legacy, ensure_ascii=False, sort_keys=True), snapshot_id),
+            )
+        extra = main.content_store.create_entity("LOCATION", self.world_id + "::legacy-extra", "旧版快照之后新增")
+        restored = self.client.post(
+            f"/api/v1/simulation/snapshots/{snapshot_id}/restore",
+            json={"restore_key": "legacy-state-only-restore"},
+        )
+        self.assertEqual(restored.status_code, 200, restored.text)
+        self.assertEqual(main.content_store.get_entity(extra["id"])["lifecycle_status"], "REVIEW")
+        diff = self.client.get(f"/api/v1/simulation/snapshots/{snapshot_id}/diff")
+        self.assertFalse(diff.json()["topology_comparable"])
 
     def test_world_timeline_and_read_only_state_replay(self):
         first = self.client.post(
