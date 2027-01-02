@@ -1234,7 +1234,8 @@ def _world_rule_actor(authorization: str) -> str:
     account = auth_store.resolve_session(supplied) if supplied else None
     if account:
         return account["username"]
-    return "LEGACY_ADMIN"
+    role = _resolve_legacy_role(supplied) if supplied else None
+    return f"LEGACY_{role}" if role else "UNKNOWN"
 
 
 @app.post("/api/v1/world/rules")
