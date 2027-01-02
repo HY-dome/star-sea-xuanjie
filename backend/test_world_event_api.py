@@ -10,6 +10,7 @@ from account_auth import AccountAuthStore
 from content_ingest import ContentStore
 from world_event_engine import WorldEventStore
 from world_time_control import WorldClockStore
+from spatial_frame_store import SpatialFrameStore
 
 class WorldEventApiTests(unittest.TestCase):
     def setUp(self):
@@ -36,11 +37,13 @@ class WorldEventApiTests(unittest.TestCase):
             main.auth_store,
             main.world_event_store,
             main.world_clock_store,
+            main.spatial_frame_store,
         )
         main.content_store = ContentStore(self.db_path)
         main.auth_store = AccountAuthStore(self.db_path)
         main.world_event_store = WorldEventStore(self.db_path)
         main.world_clock_store = WorldClockStore(self.db_path)
+        main.spatial_frame_store = SpatialFrameStore(self.db_path)
         self.client = TestClient(
             main.app,
             headers={"Authorization": f"Bearer {self.tokens['ADMIN']}"},
@@ -55,6 +58,7 @@ class WorldEventApiTests(unittest.TestCase):
             main.auth_store,
             main.world_event_store,
             main.world_clock_store,
+            main.spatial_frame_store,
         ) = self.previous_stores
         for key, value in self.previous_env.items():
             if value is None:
@@ -589,6 +593,33 @@ class WorldEventApiTests(unittest.TestCase):
             json={"expected_version": configured.json()["version"]},
         )
         self.assertEqual(response.status_code, 409, response.text)
+
+
+    def test_persistent_spatial_frame_api_is_world_scoped(self):
+        root = self.client.put(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames/universe",
+            json={"level": "universe", "unit": "pc", "position": {"x": "100000000000000000000", "y": "0", "z": "0"}},
+        )
+        self.assertEqual(root.status_code, 200, root.text)
+        child = self.client.put(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames/galaxy",
+            json={"level": "galaxy", "unit": "ly", "parent_frame_id": "universe",
+                  "position": {"x": "2", "y": "0", "z": "0"}},
+        )
+        self.assertEqual(child.status_code, 200, child.text)
+        listed = self.client.get(f"/api/v1/spatial/worlds/{self.world_id}/frames")
+        self.assertEqual(listed.status_code, 200, listed.text)
+        self.assertEqual(len(listed.json()["items"]), 2)
+        composed = self.client.get(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames/galaxy/position"
+        )
+        self.assertEqual(composed.status_code, 200, composed.text)
+        self.assertEqual(composed.json()["precision"], "decimal-string")
+        missing_parent = self.client.put(
+            f"/api/v1/spatial/worlds/{self.world_id}/frames/orphan",
+            json={"level": "city", "parent_frame_id": "missing", "position": {"x": 0, "y": 0, "z": 0}},
+        )
+        self.assertEqual(missing_parent.status_code, 422)
 
 if __name__ == "__main__":
     unittest.main()
