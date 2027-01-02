@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from account_auth import AccountAuthStore
 from mfa_security import MFAConfigurationError
+from world_event_engine import WorldEventStore, EventValidationError, EventConflictError, EventNotFoundError
 
 from content_ingest import ContentStore, inspect_content, load_manifest, validate_manifest
 
@@ -112,6 +113,7 @@ BASE_DIR = resolve_base_dir(Path(__file__).resolve().parent)
 DB_PATH = Path(os.getenv("XUANJIE_CONTENT_DB", str(BASE_DIR / "data" / "content_archive.sqlite3")))
 content_store = ContentStore(DB_PATH)
 auth_store = AccountAuthStore(DB_PATH)
+world_event_store = WorldEventStore(DB_PATH)
 
 
 def _record_system_audit(actor: str, action: str, resource: str, status_code: int, request_id: str) -> None:
@@ -171,6 +173,14 @@ class SimulationConfig(BaseModel):
     mode: str = Field(default="hybrid", pattern="^(hybrid|real|fantasy)$")
     time_scale: float = Field(default=1.0, gt=0, le=100000)
     paused: bool = False
+
+class WorldEventSubmitRequest(BaseModel):
+    world_id: str = Field(min_length=1, max_length=128)
+    entity_id: str = Field(min_length=1, max_length=128)
+    event_type: str = Field(default="STATE_PATCH", pattern="^STATE_PATCH$")
+    payload: dict
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    expected_state_version: int | None = Field(default=None, ge=0)
 
 class AccountBootstrapRequest(BaseModel):
     username: str = Field(min_length=3, max_length=64)
@@ -659,3 +669,59 @@ def list_character_affiliations(character_entity_id: str):
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+
+
+# 世界事件执行接口（V0.2.28）
+@app.post("/api/v1/simulation/events")
+def submit_world_event(request: WorldEventSubmitRequest):
+    try:
+        return world_event_store.submit_event(
+            request.world_id, request.entity_id, request.event_type, request.payload,
+            request.idempotency_key, request.expected_state_version,
+        )
+    except EventValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except EventConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/simulation/events/{event_id}")
+def get_world_event(event_id: str):
+    event = world_event_store.get_event(event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="世界事件不存在")
+    return event
+
+
+@app.post("/api/v1/simulation/events/{event_id}/execute")
+def execute_world_event(event_id: str):
+    try:
+        return world_event_store.execute_event(event_id)
+    except EventNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except EventConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/simulation/events/{event_id}/cancel")
+def cancel_world_event(event_id: str):
+    try:
+        return world_event_store.cancel_event(event_id)
+    except EventNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except EventConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/simulation/entities/{entity_id}/state")
+def get_simulation_entity_state(world_id: str = Query(min_length=1, max_length=128), entity_id: str = ""):
+    if not entity_id or len(entity_id) > 128:
+        raise HTTPException(status_code=422, detail="entity_id不能为空且不能超过128个字符")
+    return world_event_store.get_entity_state(world_id, entity_id)
+
+
+@app.get("/api/v1/simulation/entities/{entity_id}/state/versions")
+def get_simulation_entity_state_versions(world_id: str = Query(min_length=1, max_length=128), entity_id: str = ""):
+    if not entity_id or len(entity_id) > 128:
+        raise HTTPException(status_code=422, detail="entity_id不能为空且不能超过128个字符")
+    return {"items": world_event_store.list_state_versions(world_id, entity_id)}
