@@ -163,5 +163,31 @@ class WorldRuleApiTests(unittest.TestCase):
         self.assertEqual(result.json()["items"][0]["system"], "REAL")
 
 
+    def test_published_version_snapshot_api(self):
+        created = self.admin.post("/api/v1/world/rules", json=self.payload(
+            rule_code="XJ.VERSION.API.001", semantic_version="2.1.0",
+        ))
+        self.assertEqual(created.status_code, 200, created.text)
+        rule_id = created.json()["rule_id"]
+        for action in ("SUBMIT", "APPROVE", "PUBLISH"):
+            response = self.admin.post(
+                f"/api/v1/world/rules/{rule_id}/transition", json={"action": action},
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+        versions = self.admin.get(f"/api/v1/world/rules/{rule_id}/versions")
+        self.assertEqual(versions.status_code, 200, versions.text)
+        self.assertEqual(versions.json()["items"][0]["semantic_version"], "2.1.0")
+        snapshot = self.admin.get(f"/api/v1/world/rules/{rule_id}/versions/2.1.0")
+        self.assertEqual(snapshot.status_code, 200, snapshot.text)
+        self.assertTrue(snapshot.json()["immutable"])
+        self.assertEqual(snapshot.json()["snapshot"]["rule_code"], "XJ.VERSION.API.001")
+
+    def test_invalid_semantic_version_is_rejected(self):
+        response = self.admin.post("/api/v1/world/rules", json=self.payload(
+            rule_code="XJ.VERSION.API.002", semantic_version="v2",
+        ))
+        self.assertEqual(response.status_code, 422, response.text)
+
+
 if __name__ == "__main__":
     unittest.main()
