@@ -236,6 +236,38 @@ class WorldEventApiTests(unittest.TestCase):
         self.assertEqual(state["state"]["resources"]["spirit_stone"], 38)
         self.assertEqual(state["state_version"], 2)
 
+    def test_http_simulation_tick_executes_due_events_in_priority_order(self):
+        low = self.client.post(
+            "/api/v1/simulation/events",
+            json={
+                "world_id": self.world_id, "entity_id": "ENTITY-LOW",
+                "event_type": "STATE_PATCH", "payload": {"patch": {"value": "low"}},
+                "idempotency_key": "tick-low", "scheduled_tick": 0, "priority": 100,
+            },
+        ).json()
+        high = self.client.post(
+            "/api/v1/simulation/events",
+            json={
+                "world_id": self.world_id, "entity_id": "ENTITY-HIGH",
+                "event_type": "STATE_PATCH", "payload": {"patch": {"value": "high"}},
+                "idempotency_key": "tick-high", "scheduled_tick": 0, "priority": 1,
+            },
+        ).json()
+        response = self.client.post(
+            f"/api/v1/simulation/worlds/{self.world_id}/ticks/0/execute"
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertEqual(result["status"], "COMPLETED")
+        self.assertEqual(
+            [item["event_id"] for item in result["events"]],
+            [high["event_id"], low["event_id"]],
+        )
+        replay = self.client.post(
+            f"/api/v1/simulation/worlds/{self.world_id}/ticks/0/execute"
+        )
+        self.assertTrue(replay.json()["replayed"])
+
     def test_http_resource_overdraft_is_rejected(self):
         response = self.client.post(
             "/api/v1/simulation/events",
