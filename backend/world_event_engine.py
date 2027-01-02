@@ -531,6 +531,126 @@ class WorldEventStore:
             snapshot["entity_count"] = len(snapshot["snapshot"]["entities"])
             return snapshot
 
+    def get_snapshot_diff(self, snapshot_id: str) -> dict[str, Any] | None:
+        """只读比较快照与当前世界的实体状态、拓扑和关系差异。"""
+        snapshot_record = self.get_snapshot(snapshot_id)
+        if snapshot_record is None:
+            return None
+        snapshot = snapshot_record["snapshot"]
+        world_id = snapshot_record["world_id"]
+        prefix = world_id + "::"
+        with self._connect() as conn:
+            current_states = conn.execute(
+                "SELECT entity_id,state_json,state_version FROM world_entity_states WHERE world_id=? ORDER BY entity_id",
+                (world_id,),
+            ).fetchall()
+            current_entities = conn.execute(
+                "SELECT id,entity_type,name,description,lifecycle_status FROM world_entities "
+                "WHERE substr(name,1,?)=? ORDER BY id",
+                (len(prefix), prefix),
+            ).fetchall()
+            current_ids = [row["id"] for row in current_entities]
+            if current_ids:
+                placeholders = ",".join("?" for _ in current_ids)
+                current_relations = conn.execute(
+                    "SELECT source_entity_id,target_entity_id,relation,note FROM world_entity_relations "
+                    f"WHERE source_entity_id IN ({placeholders}) AND target_entity_id IN ({placeholders}) "
+                    "ORDER BY source_entity_id,target_entity_id,relation",
+                    (*current_ids, *current_ids),
+                ).fetchall()
+            else:
+                current_relations = []
+        state_map = {row["entity_id"]: (json.loads(row["state_json"]), row["state_version"]) for row in current_states}
+        saved_state_map = {item["entity_id"]: (item["state"], item["state_version"]) for item in snapshot["entities"]}
+        saved_entity_map = {item["id"]: item for item in snapshot.get("world_entities", [])}
+        current_entity_map = {row["id"]: dict(row) for row in current_entities}
+        saved_relations = {
+            (item["source_entity_id"], item["target_entity_id"], item["relation"], item["note"])
+            for item in snapshot.get("world_entity_relations", [])
+        }
+        current_relation_set = {
+            (row["source_entity_id"], row["target_entity_id"], row["relation"], row["note"])
+            for row in current_relations
+        }
+        changed_states = []
+        for entity_id in sorted(set(saved_state_map) | set(state_map)):
+            saved = saved_state_map.get(entity_id)
+            current = state_map.get(entity_id)
+            if saved != current:
+                changed_states.append({
+                    "entity_id": entity_id,
+                    "snapshot_state_version": saved[1] if saved else None,
+                    "current_state_version": current[1] if current else None,
+                    "state_differs": (saved[0] if saved else None) != (current[0] if current else None),
+                })
+        return {
+            "snapshot_id": snapshot_id,
+            "world_id": world_id,
+            "tick": snapshot_record["tick"],
+            "state_changes": changed_states,
+            "added_entities": sorted(set(current_entity_map) - set(saved_entity_map)),
+            "missing_entities": sorted(set(saved_entity_map) - set(current_entity_map)),
+            "changed_entities": sorted(
+                entity_id for entity_id in set(saved_entity_map) & set(current_entity_map)
+                if any(saved_entity_map[entity_id].get(key) != current_entity_map[entity_id].get(key)
+                       for key in ("entity_type", "name", "description", "lifecycle_status"))
+            ),
+            "added_relations": sorted(current_relation_set - saved_relations),
+            "missing_relations": sorted(saved_relations - current_relation_set),
+            "matches_snapshot": (
+                not changed_states
+                and set(saved_entity_map) == set(current_entity_map)
+                and not any(
+                    any(saved_entity_map[eid].get(key) != current_entity_map[eid].get(key)
+                        for key in ("entity_type", "name", "description", "lifecycle_status"))
+                    for eid in set(saved_entity_map) & set(current_entity_map)
+                )
+                and saved_relations == current_relation_set
+            ),
+        }
+
+    def list_world_timeline(self, world_id: str, entity_id: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
+        """按时间顺序返回世界事件历史，支持限制到单个实体。"""
+        if not world_id or len(world_id) > 128:
+            raise EventValidationError("world_id不能为空且不能超过128个字符")
+        limit = max(1, min(int(limit), 500))
+        with self._connect() as conn:
+            if entity_id:
+                rows = conn.execute(
+                    "SELECT * FROM world_event_queue WHERE world_id=? AND entity_id=? "
+                    "ORDER BY created_at,event_id LIMIT ?",
+                    (world_id, entity_id, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM world_event_queue WHERE world_id=? "
+                    "ORDER BY created_at,event_id LIMIT ?",
+                    (world_id, limit),
+                ).fetchall()
+        return [self._public(row) for row in rows]
+
+    def replay_entity_state(self, world_id: str, entity_id: str, state_version: int | None = None) -> dict[str, Any]:
+        """从不可变状态版本历史中读取指定版本；不写入或改变当前世界。"""
+        versions = self.list_state_versions(world_id, entity_id)
+        if state_version is None:
+            selected = versions
+        else:
+            selected = [item for item in versions if item["state_version"] <= state_version]
+        if not selected:
+            return {
+                "world_id": world_id, "entity_id": entity_id,
+                "requested_state_version": state_version, "state_version": 0,
+                "state": {}, "replayed": True, "read_only": True,
+            }
+        latest = selected[-1]
+        return {
+            "world_id": world_id, "entity_id": entity_id,
+            "requested_state_version": state_version,
+            "state_version": latest["state_version"], "state": latest["state"],
+            "event_id": latest["event_id"], "created_at": latest["created_at"],
+            "replayed": True, "read_only": True,
+        }
+
     def restore_snapshot(self, snapshot_id: str, restore_key: str) -> dict[str, Any]:
         """以新状态版本恢复快照中包含的实体；恢复动作本身可通过restore_key幂等重试。"""
         restore_key = restore_key.strip()
