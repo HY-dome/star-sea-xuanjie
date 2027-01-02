@@ -17,7 +17,8 @@ class SpatialFrameStoreTests(unittest.TestCase):
 
     def test_migrates_legacy_frame_table_with_identity_orientation(self):
         legacy_path = Path(self.temp.name) / "legacy.sqlite3"
-        with sqlite3.connect(legacy_path) as conn:
+        conn = sqlite3.connect(legacy_path)
+        try:
             conn.execute("""
                 CREATE TABLE spatial_reference_frames (
                     world_id TEXT NOT NULL, frame_id TEXT NOT NULL, parent_frame_id TEXT,
@@ -32,6 +33,9 @@ class SpatialFrameStoreTests(unittest.TestCase):
                 (self.world, "legacy-root", None, "universe", "m",
                  '{"x":"0","y":"0","z":"0"}', None, "", "2027-01-01T00:00:00Z", "2027-01-01T00:00:00Z"),
             )
+            conn.commit()
+        finally:
+            conn.close()
         migrated = SpatialFrameStore(legacy_path)
         saved = migrated.get_frame(self.world, "legacy-root")
         self.assertEqual(saved["orientation"], {"x": 0, "y": 0, "z": 0, "w": 1})
