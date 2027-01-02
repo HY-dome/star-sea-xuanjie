@@ -122,6 +122,17 @@ class SpatialFrameStore:
                         (world_id, cursor),
                     ).fetchone()
                     cursor = row["parent_frame_id"] if row else None
+            # 修改节点层级/父节点前，先保证所有直接子节点仍严格处于更局部的层级。
+            children = conn.execute(
+                "SELECT frame_id, level FROM spatial_reference_frames WHERE world_id=? AND parent_frame_id=?",
+                (world_id, frame_id),
+            ).fetchall()
+            for child in children:
+                if LEVELS.index(child["level"]) <= LEVELS.index(level):
+                    conn.rollback()
+                    raise SpatialFrameError(
+                        f"更新会破坏子参考系层级关系：{child['frame_id']}"
+                    )
             existing = conn.execute(
                 "SELECT created_at FROM spatial_reference_frames WHERE world_id=? AND frame_id=?",
                 (world_id, frame_id),
@@ -170,6 +181,39 @@ class SpatialFrameStore:
                     (world_id.strip(), parent_frame_id),
                 ).fetchall()
             return [self._public(row) for row in rows]
+
+    def list_frames_page(self, world_id: str, parent_frame_id: str | None = None,
+                         limit: int = 100, offset: int = 0) -> dict:
+        """分页列出参考系，避免大型世界一次性读取全部目录。"""
+        if not isinstance(world_id, str) or not world_id.strip() or len(world_id.strip()) > 128:
+            raise SpatialFrameError("world_id不能为空且不能超过128个字符")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise SpatialFrameError("limit必须是1至500之间的整数")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise SpatialFrameError("offset必须是非负整数")
+        if parent_frame_id is not None and (
+            not isinstance(parent_frame_id, str) or not parent_frame_id.strip()
+            or len(parent_frame_id.strip()) > 128
+        ):
+            raise SpatialFrameError("parent_frame_id必须为空或有效参考系ID")
+        world_id = world_id.strip()
+        with self._connect() as conn:
+            if parent_frame_id is None:
+                where, params = "world_id=?", [world_id]
+            else:
+                where, params = "world_id=? AND parent_frame_id=?", [world_id, parent_frame_id.strip()]
+            total = conn.execute(
+                f"SELECT COUNT(*) AS total FROM spatial_reference_frames WHERE {where}", params
+            ).fetchone()["total"]
+            rows = conn.execute(
+                f"SELECT * FROM spatial_reference_frames WHERE {where} ORDER BY frame_id LIMIT ? OFFSET ?",
+                [*params, limit, offset],
+            ).fetchall()
+        items = [self._public(row) for row in rows]
+        return {
+            "items": items, "total": total, "limit": limit, "offset": offset,
+            "has_more": offset + len(items) < total,
+        }
 
     def compose_position(self, world_id: str, frame_id: str) -> dict:
         world_id, frame_id = self._validate_identity(world_id, frame_id)
