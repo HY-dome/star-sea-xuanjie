@@ -268,7 +268,8 @@ class SpatialFrameStore:
     def query_child_tiles(self, world_id: str, parent_frame_id: str,
                           bounds_m: dict, tile_size_m: str = "1000000",
                           limit: int = 100, offset: int = 0,
-                          max_candidates: int = 10000) -> dict:
+                          max_candidates: int = 10000,
+                          candidate_offset: int = 0) -> dict:
         """在父参考系局部米制坐标中查询有界子节点，并计算确定性空间瓦片键。"""
         world_id, parent_frame_id = self._validate_identity(world_id, parent_frame_id)
         if not isinstance(bounds_m, dict):
@@ -295,6 +296,9 @@ class SpatialFrameStore:
         if isinstance(max_candidates, bool) or not isinstance(max_candidates, int) or not 1 <= max_candidates <= 10000:
             raise SpatialFrameError("max_candidates必须是1至10000之间的整数")
 
+        if isinstance(candidate_offset, bool) or not isinstance(candidate_offset, int) or candidate_offset < 0:
+            raise SpatialFrameError("candidate_offset必须是非负整数")
+
         with self._connect() as conn:
             parent = conn.execute(
                 "SELECT frame_id FROM spatial_reference_frames WHERE world_id=? AND frame_id=?",
@@ -308,8 +312,8 @@ class SpatialFrameStore:
             ).fetchone()["total"]
             rows = conn.execute(
                 "SELECT * FROM spatial_reference_frames WHERE world_id=? AND parent_frame_id=? "
-                "ORDER BY frame_id LIMIT ?",
-                (world_id, parent_frame_id, max_candidates + 1),
+                "ORDER BY frame_id LIMIT ? OFFSET ?",
+                (world_id, parent_frame_id, max_candidates + 1, candidate_offset),
             ).fetchall()
 
         scan_complete = len(rows) <= max_candidates
@@ -341,6 +345,7 @@ class SpatialFrameStore:
             matches.append(item)
         matches.sort(key=lambda item: (item["tile_key"], item["frame_id"]))
         items = matches[offset:offset + limit]
+        next_candidate_offset = candidate_offset + len(rows)
         return {
             "world_id": world_id, "parent_frame_id": parent_frame_id,
             "coordinate_space": "parent-local-meters",
@@ -350,6 +355,8 @@ class SpatialFrameStore:
             "items": items, "total_children": total_children,
             "scanned_children": len(rows), "matched_count": len(matches),
             "limit": limit, "offset": offset,
+            "candidate_offset": candidate_offset,
+            "next_candidate_offset": next_candidate_offset,
             "scan_complete": scan_complete,
             "has_more": offset + len(items) < len(matches) or not scan_complete,
         }
