@@ -166,6 +166,8 @@ def get_test_universe(
             "description": state.get("description", entity["description"]),
             "stateVersion": state_result["state_version"],
         })
+    order = {"GALAXY": 0, "STAR": 1, "PLANET": 2, "CITY": 3, "SECT": 4, "RACE": 5, "CHARACTER": 6}
+    items.sort(key=lambda item: (order.get(item["kind"], 99), item["name"]))
     return {
         "world_id": world_id,
         "fixture_version": 1,
