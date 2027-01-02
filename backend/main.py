@@ -174,6 +174,10 @@ class SimulationConfig(BaseModel):
     time_scale: float = Field(default=1.0, gt=0, le=100000)
     paused: bool = False
 
+class SnapshotRestoreRequest(BaseModel):
+    restore_key: str = Field(min_length=1, max_length=200)
+
+
 class WorldEventSubmitRequest(BaseModel):
     world_id: str = Field(min_length=1, max_length=128)
     entity_id: str = Field(min_length=1, max_length=128)
@@ -694,6 +698,36 @@ def execute_simulation_tick(world_id: str, tick: int):
         return world_event_store.run_tick(world_id, tick)
     except EventValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except EventConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/simulation/worlds/{world_id}/ticks/{tick}/snapshot")
+def create_simulation_snapshot(world_id: str, tick: int):
+    try:
+        return world_event_store.create_snapshot(world_id, tick)
+    except EventValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except EventConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/simulation/snapshots/{snapshot_id}")
+def get_simulation_snapshot(snapshot_id: str):
+    snapshot = world_event_store.get_snapshot(snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="模拟快照不存在")
+    return snapshot
+
+
+@app.post("/api/v1/simulation/snapshots/{snapshot_id}/restore")
+def restore_simulation_snapshot(snapshot_id: str, request: SnapshotRestoreRequest):
+    try:
+        return world_event_store.restore_snapshot(snapshot_id, request.restore_key)
+    except EventValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except EventNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except EventConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
