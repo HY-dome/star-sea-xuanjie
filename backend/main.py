@@ -714,14 +714,10 @@ def cancel_world_event(event_id: str):
 
 
 @app.get("/api/v1/simulation/entities/{entity_id}/state")
-def get_simulation_entity_state(world_id: str = Query(min_length=1, max_length=128), entity_id: str = ""):
-    if not entity_id or len(entity_id) > 128:
-        raise HTTPException(status_code=422, detail="entity_id不能为空且不能超过128个字符")
+def get_simulation_entity_state(entity_id: str, world_id: str = Query(min_length=1, max_length=128)):
     return world_event_store.get_entity_state(world_id, entity_id)
 
 
 @app.get("/api/v1/simulation/entities/{entity_id}/state/versions")
-def get_simulation_entity_state_versions(world_id: str = Query(min_length=1, max_length=128), entity_id: str = ""):
-    if not entity_id or len(entity_id) > 128:
-        raise HTTPException(status_code=422, detail="entity_id不能为空且不能超过128个字符")
+def get_simulation_entity_state_versions(entity_id: str, world_id: str = Query(min_length=1, max_length=128)):
     return {"items": world_event_store.list_state_versions(world_id, entity_id)}
