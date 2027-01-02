@@ -42,12 +42,6 @@ export function transformSpatialPoint(
     .multiplyScalar(oldMetersPerSceneUnit)
   const newPointMeters = oldPointMeters.sub(translation)
     .applyQuaternion(orientation.normalize().invert())
-  return newPointMeters.divideScalar(newMetersPerSceneUnit)
-    .toArray()
-    .reduce((result, value, index) => {
-      if (index === 0) result.x = value
-      else if (index === 1) result.y = value
-      else result.z = value
-      return result
-    }, { x: 0, y: 0, z: 0 } as SpatialPoint)
+  newPointMeters.divideScalar(newMetersPerSceneUnit)
+  return { x: newPointMeters.x, y: newPointMeters.y, z: newPointMeters.z }
 }
